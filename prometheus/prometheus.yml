@@ -70,6 +70,19 @@ scrape_configs:
     static_configs:
       - targets: ['192.168.86.20:9091']
 
+  - job_name: 'federate-taraprobe-morbo'
+    honor_labels: true
+    metrics_path: '/federate'
+    scheme: https
+    params:
+      'match[]':
+        - '{job=~".+"}'
+    basic_auth:
+      username: probe
+      password_file: /run/secrets/probe_morbo_password
+    static_configs:
+      - targets: ['morbo.taram.ca']
+
   - job_name: 'nginx'
     static_configs:
       - targets: ['tarapulse-nginx-exporter:9113']

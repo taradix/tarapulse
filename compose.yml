@@ -176,6 +176,8 @@ services:
     volumes:
       - ./prometheus:/etc/prometheus:ro
       - prometheus-data:/prometheus
+    secrets:
+      - probe_morbo_password
     networks:
       taraprobe:
       default:
@@ -227,6 +229,8 @@ volumes:
   tempo-data:
 
 secrets:
+  probe_morbo_password:
+    environment: PROBE_MORBO_PASSWORD
   telegram_bot_token:
     environment: TELEGRAM_BOT_TOKEN
   telegram_chat_id:
