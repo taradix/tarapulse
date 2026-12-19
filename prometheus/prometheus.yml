@@ -79,7 +79,7 @@ scrape_configs:
         - '{job=~".+"}'
     basic_auth:
       username: probe
-      password_file: /run/secrets/probe_morbo_password
+      password_file: /run/secrets/probe_password
     static_configs:
       - targets: ['morbo.taram.ca']
 

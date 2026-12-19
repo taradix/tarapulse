@@ -18,7 +18,7 @@ def env_vars():
         "GRAFANA_ADMIN_PASSWORD": "test",
         "TELEGRAM_BOT_TOKEN": "test",
         "TELEGRAM_CHAT_ID": "1",
-        "PROBE_MORBO_PASSWORD": "test",
+        "PROBE_PASSWORD": "test",
     }
 
 
