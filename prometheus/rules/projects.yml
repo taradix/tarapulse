@@ -1,0 +1,11 @@
+groups:
+- name: projects
+  rules:
+  # Re-fires the alerts that projects evaluate in their own Prometheus, which
+  # reach tarapulse federated as ALERTS. Their text travels in labels, since
+  # federation drops annotations; the summary label marks them as projects'.
+  - alert: ProjectAlert
+    expr: label_replace(ALERTS{alertstate="firing", summary!="", alertname!="ProjectAlert"}, "project_alert", "$1", "alertname", "(.*)")
+    annotations:
+      summary: "{{ $labels.summary }}"
+      description: "{{ $labels.description }}"

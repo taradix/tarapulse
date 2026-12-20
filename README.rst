@@ -8,6 +8,8 @@ TaraPulse
 Monitoring hub with status page, dashboards and alerts. It federates the
 `taraprobe <https://github.com/taradix/taraprobe>`_ of each host, as decided in
 `docs/adr/0001-a-probe-per-host.rst <docs/adr/0001-a-probe-per-host.rst>`_.
+Projects evaluate their own alerts, which it re-fires, as decided in
+`docs/adr/0002-projects-own-their-alerts.rst <docs/adr/0002-projects-own-their-alerts.rst>`_.
 
 Setup
 -----
