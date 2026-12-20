@@ -1,5 +1,5 @@
 # Production overrides of compose.yml: the project, its fixed network, Grafana
-# sign-in through taramid and the sibling projects' networks. The server's .env
+# sign-in through taramid and the probe's network. The server's .env
 # enables them for every docker compose command, make deploy included:
 #
 #   COMPOSE_FILE=compose.yml:compose.prod.yml
@@ -19,8 +19,8 @@ services:
       - GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET=${GRAFANA_CLIENT_SECRET}
       - GF_AUTH_GENERIC_OAUTH_SCOPES=openid email profile
       - GF_AUTH_GENERIC_OAUTH_AUTH_URL=https://id.taram.ca/auth/realms/taram/protocol/openid-connect/auth
-      - GF_AUTH_GENERIC_OAUTH_TOKEN_URL=http://taramid-keycloak:8080/auth/realms/taram/protocol/openid-connect/token
-      - GF_AUTH_GENERIC_OAUTH_API_URL=http://taramid-keycloak:8080/auth/realms/taram/protocol/openid-connect/userinfo
+      - GF_AUTH_GENERIC_OAUTH_TOKEN_URL=https://id.taram.ca/auth/realms/taram/protocol/openid-connect/token
+      - GF_AUTH_GENERIC_OAUTH_API_URL=https://id.taram.ca/auth/realms/taram/protocol/openid-connect/userinfo
       - GF_AUTH_GENERIC_OAUTH_USE_PKCE=true
       - GF_AUTH_GENERIC_OAUTH_EMAIL_ATTRIBUTE_PATH=email
       - GF_AUTH_GENERIC_OAUTH_LOGIN_ATTRIBUTE_PATH=preferred_username
@@ -37,18 +37,6 @@ networks:
       driver: default
       config:
         - subnet: ${IPV4_NETWORK:-172.22.1}.0/24
-  taramail:
-    external: true
-    name: taramail_default
-  taramid:
-    external: true
-    name: taramid_default
-  taramux:
-    external: true
-    name: taramux_default
   taraprobe:
     external: true
     name: taraprobe_default
-  tarawiki:
-    external: true
-    name: tarawiki_default
