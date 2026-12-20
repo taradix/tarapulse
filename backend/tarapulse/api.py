@@ -84,7 +84,7 @@ PrometheusDep = Annotated[Prometheus, Depends(get_prometheus)]
 # Each service's query is 1 when up. Listed rather than discovered, so a service
 # whose series vanish shows as down instead of disappearing from the page.
 SERVICES = {
-    "Chat": 'probe_success{instance="https://chat.taram.ca/api/health"}',
+    "Chat": 'probe_success{instance="https://chat.taram.ca/health"}',
     "Dovecot": 'clamp_max(count(dovecot_build_info), 1)',
     "ID": 'probe_success{instance="https://id.taram.ca"}',
     "Lists": 'probe_success{instance="https://lists.taram.ca"}',
