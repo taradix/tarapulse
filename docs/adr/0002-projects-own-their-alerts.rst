@@ -15,7 +15,8 @@ the ``ProjectAlert`` rule re-fires them, with the project's alert name in
 ``project_alert``. Federation drops annotations, so a project's rule puts its
 text in the ``summary`` and ``description`` labels, which it must set, and
 its ``severity`` label as usual. Those labels can use ``$labels`` but not
-``$value``, which would change the alert's identity on every evaluation.
+``$value``, which would change the alert's identity on every evaluation, nor
+``host``, which taraprobe only adds at federation.
 
 Consequences: a new alert only changes its project. tarapulse keeps the
 alerts that don't belong to one project, like ``TargetDown`` and
