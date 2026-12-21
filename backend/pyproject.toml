@@ -64,7 +64,6 @@ source_modules = ["tarapulse"]
 forbidden_modules = ["tarapulse.testing"]
 
 [tool.ruff]
-target-version = "py313"
 line-length = 120
 fix = true
 
