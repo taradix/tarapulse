@@ -70,7 +70,7 @@ scrape_configs:
         - '{job=~".+"}'
         - '{__name__="ALERTS"}'
     static_configs:
-      - targets: ['192.168.86.20:9090']
+      - targets: ['nibbler.lan:9090']
 
   - job_name: 'federate-taraprobe-morbo'
     honor_labels: true
