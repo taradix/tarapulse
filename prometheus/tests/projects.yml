@@ -7,7 +7,7 @@ tests:
   - name: A project's firing alert is re-fired with its text
     interval: 30s
     input_series:
-      - series: 'ALERTS{alertname="MeteoMqttDisconnected", alertstate="firing", cluster="meteo", host="bender", severity="page", summary="Tarameteo MQTT consumer disconnected", description="Readings aren''t stored."}'
+      - series: 'ALERTS{alertname="MeteoMqttDisconnected", alertstate="firing", cluster="tarameteo", host="bender", severity="page", summary="Tarameteo MQTT consumer disconnected", description="Readings aren''t stored."}'
         values: '1x10'
     alert_rule_test:
       - eval_time: 1m
@@ -17,7 +17,7 @@ tests:
               alertname: ProjectAlert
               project_alert: MeteoMqttDisconnected
               alertstate: firing
-              cluster: meteo
+              cluster: tarameteo
               host: bender
               severity: page
               summary: Tarameteo MQTT consumer disconnected
@@ -31,7 +31,7 @@ tests:
     input_series:
       - series: 'ALERTS{alertname="MeteoMqttDisconnected", alertstate="pending", summary="Disconnected"}'
         values: '1x10'
-      - series: 'ALERTS{alertname="TargetDown", alertstate="firing", cluster="meteo"}'
+      - series: 'ALERTS{alertname="TargetDown", alertstate="firing", cluster="tarameteo"}'
         values: '1x10'
       - series: 'ALERTS{alertname="ProjectAlert", alertstate="firing", summary="Disconnected"}'
         values: '1x10'
