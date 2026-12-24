@@ -1,6 +1,7 @@
 
 import time
 
+from fastapi import FastAPI
 from opentelemetry import trace
 from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
@@ -107,7 +108,7 @@ class TelemetryMiddleware(BaseHTTPMiddleware):
         return request.url.path, False
 
 
-def setup_telemetry(app: ASGIApp, app_name: str, endpoint: str, log_correlation: bool = True) -> None:
+def setup_telemetry(app: FastAPI, app_name: str, endpoint: str, log_correlation: bool = True) -> None:
     # Set OpenTelemetry
     resource = Resource.create(attributes={
         "service.name": app_name

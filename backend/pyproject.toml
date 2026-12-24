@@ -29,12 +29,13 @@ test = [
     "pytest>=9.0.0,<10.0.0",
     "pytest-asyncio>=1.3.0,<2.0.0",
     "pytest-unique>=0.1.8,<1.0.0",
-    "pytest-xdocker>=0.5.1,<1.0.0",
+    "pytest-xdocker>=0.6.3,<1.0.0",
 ]
 
 check = [
     "deptry>=0.25.1,<1.0.0",
     "import-linter>=2.18,<3.0.0",
+    "mypy>=2.5.0,<3.0.0",
     "ruff>=0.15.0,<1.0.0",
     "tarapulse[test]",
 ]
@@ -144,3 +145,6 @@ parallel = true
 source = [
     "tarapulse",
 ]
+
+[tool.mypy]
+files = ["tarapulse", "tests"]

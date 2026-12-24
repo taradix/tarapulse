@@ -133,6 +133,7 @@ async def get_status(prometheus: PrometheusDep):
     ))
 
     statuses = {s.status for s in services}
+    overall_status: Literal["operational", "degraded", "unknown"]
     if "down" in statuses:
         overall_status = "degraded"
     elif "unknown" in statuses:
