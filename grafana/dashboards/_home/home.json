@@ -88,7 +88,7 @@
       "pluginVersion": "12.4.0",
       "targets": [
         {
-          "expr": "label_replace(up, \"cluster\", \"pulse\", \"cluster\", \"\")",
+          "expr": "label_replace(up, \"cluster\", \"tarapulse\", \"cluster\", \"\")",
           "format": "table",
           "instant": true,
           "refId": "A"
