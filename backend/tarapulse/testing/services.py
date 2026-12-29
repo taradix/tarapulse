@@ -14,7 +14,8 @@ def compose_env(compose_project_name):
         "SERVER_HOSTNAME": "test.local",
         "GRAFANA_ADMIN_PASSWORD": "test",
         "TELEGRAM_BOT_TOKEN": "test",
-        "TELEGRAM_CHAT_ID": "1",
+        "TELEGRAM_PAGE_CHAT_ID": "1",
+        "TELEGRAM_WARN_CHAT_ID": "2",
         "PROBE_PASSWORD": "test",
     }
 
