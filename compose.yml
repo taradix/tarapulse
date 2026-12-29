@@ -8,7 +8,7 @@ include:
 
 services:
   alertmanager:
-    image: prom/alertmanager:v0.35.1
+    image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
     volumes:
       - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
       - alertmanager-data:/alertmanager
@@ -26,7 +26,7 @@ services:
     restart: always
 
   alloy:
-    image: grafana/alloy:v1.23.0
+    image: grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
     depends_on:
       loki:
         condition: service_started
@@ -70,7 +70,7 @@ services:
           target: /app/tarapulse
 
   blackbox-exporter:
-    image: prom/blackbox-exporter:v0.30.0
+    image: prom/blackbox-exporter:v0.30.0@sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
     volumes:
       - ./blackbox_exporter:/etc/blackbox_exporter:ro
     networks:
@@ -89,7 +89,7 @@ services:
     restart: always
 
   grafana:
-    image: grafana/grafana:12.4.0-20047394513
+    image: grafana/grafana:12.4.0-20047394513@sha256:78ca0678a4179de1b349da8fe673dee21e597a67d3782a86ec438f562dc17b6b
     entrypoint: ['sh', '-c', ': "$${GF_SECURITY_ADMIN_PASSWORD:?}"; exec /run.sh']
     depends_on:
       prometheus:
@@ -116,7 +116,7 @@ services:
     restart: always
 
   loki:
-    image: grafana/loki:3.7.11
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
     volumes:
       - loki-data:/loki
     networks:
@@ -132,7 +132,7 @@ services:
     restart: always
 
   nginx:
-    image: nginx:1.31.11-alpine
+    image: nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
     depends_on:
       api:
         condition: service_healthy
@@ -157,7 +157,7 @@ services:
     restart: always
 
   nginx-exporter:
-    image: nginx/nginx-prometheus-exporter:1.5.5
+    image: nginx/nginx-prometheus-exporter:1.5.5@sha256:11200f6b6b38eafa02976ef5b9685ed55e295c4352aa023e404614d37ffb6f90
     depends_on:
       nginx:
         condition: service_started
@@ -170,7 +170,7 @@ services:
     restart: always
 
   prometheus:
-    image: prom/prometheus:v3.17.0
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     volumes:
       - ./prometheus:/etc/prometheus:ro
       - prometheus-data:/prometheus
@@ -190,7 +190,7 @@ services:
     restart: always
 
   tempo:
-    image: grafana/tempo:3.1.2
+    image: grafana/tempo:3.1.2@sha256:9864b014568ad47fb5e8aab0a7b177c93fd4c0de73d80b2d7375a17cf0b0a731
     depends_on:
       loki:
         condition: service_started
