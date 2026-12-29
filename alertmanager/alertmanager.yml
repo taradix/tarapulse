@@ -10,6 +10,8 @@ route:
   routes:
     - matchers: [alertname=Watchdog]
       receiver: "null"
+    - matchers: [severity=warn]
+      receiver: "warn"
 
 receivers:
   - name: "null"
@@ -18,3 +20,9 @@ receivers:
       - bot_token_file: /run/secrets/telegram_bot_token
         chat_id_file: /run/secrets/telegram_chat_id
         send_resolved: true
+  - name: "warn"
+    telegram_configs:
+      - bot_token_file: /run/secrets/telegram_bot_token
+        chat_id_file: /run/secrets/telegram_warn_chat_id
+        send_resolved: true
+        disable_notifications: true
