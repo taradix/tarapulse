@@ -24,6 +24,11 @@ services:
       - --config.file=/etc/alertmanager/alertmanager.yml
       - --storage.path=/alertmanager
     restart: always
+    healthcheck:
+      test: [ "CMD", "wget", "--spider", "-q", "http://127.0.0.1:9093/-/healthy" ]
+      start_period: 10s
+      interval: 10s
+      timeout: 5s
 
   alloy:
     image: grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
@@ -87,6 +92,11 @@ services:
         aliases:
           - tarapulse-frontend
     restart: always
+    healthcheck:
+      test: [ "CMD", "wget", "--spider", "-q", "http://127.0.0.1/" ]
+      start_period: 10s
+      interval: 10s
+      timeout: 5s
 
   grafana:
     image: grafana/grafana:12.4.0-20047394513@sha256:78ca0678a4179de1b349da8fe673dee21e597a67d3782a86ec438f562dc17b6b
@@ -114,6 +124,11 @@ services:
         aliases:
           - tarapulse-grafana
     restart: always
+    healthcheck:
+      test: [ "CMD", "wget", "--spider", "-q", "http://127.0.0.1:3000/api/health" ]
+      start_period: 10s
+      interval: 10s
+      timeout: 5s
 
   loki:
     image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
@@ -155,6 +170,11 @@ services:
         aliases:
           - tarapulse-nginx
     restart: always
+    healthcheck:
+      test: [ "CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080/nginx_status" ]
+      start_period: 10s
+      interval: 10s
+      timeout: 5s
 
   nginx-exporter:
     image: nginx/nginx-prometheus-exporter:1.5.5@sha256:11200f6b6b38eafa02976ef5b9685ed55e295c4352aa023e404614d37ffb6f90
