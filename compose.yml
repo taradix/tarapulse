@@ -14,7 +14,8 @@ services:
       - alertmanager-data:/alertmanager
     secrets:
       - telegram_bot_token
-      - telegram_chat_id
+      - telegram_page_chat_id
+      - telegram_warn_chat_id
     networks:
       default:
         aliases:
@@ -226,5 +227,7 @@ secrets:
     environment: PROBE_PASSWORD
   telegram_bot_token:
     environment: TELEGRAM_BOT_TOKEN
-  telegram_chat_id:
-    environment: TELEGRAM_CHAT_ID
+  telegram_page_chat_id:
+    environment: TELEGRAM_PAGE_CHAT_ID
+  telegram_warn_chat_id:
+    environment: TELEGRAM_WARN_CHAT_ID
