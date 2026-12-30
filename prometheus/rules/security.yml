@@ -17,6 +17,7 @@ groups:
     labels:
       severity: security
     annotations:
+      runbook_url: "https://github.com/taradix/tarapulse/blob/main/docs/runbooks/alerts.md#securityalertopen"
       summary: '{{ with printf `github_security_alert_info{repository=%q,kind=%q,number=%q}` $labels.repository $labels.kind $labels.number | query }}{{ with first . }}[{{ .Labels.github_severity | toUpper }}] {{ .Labels.repository }}: {{ .Labels.title }}{{ end }}{{ else }}{{ $labels.repository }}: {{ $labels.kind }} alert {{ $labels.number }}{{ end }}'
       description: 'https://github.com/{{ $labels.repository }}/security/{{ reReplaceAll "_" "-" $labels.kind }}/{{ $labels.number }}'
 
@@ -30,6 +31,7 @@ groups:
     labels:
       severity: security
     annotations:
+      runbook_url: "https://github.com/taradix/tarapulse/blob/main/docs/runbooks/alerts.md#securityscanfailed"
       summary: "Security scan failed (repository={{ $labels.repository }})"
       description: 'The last completed security-scan run of {{ $labels.repository }} failed{{ with printf `github_security_scan_status{repository=%q}` $labels.repository | query }}{{ with first . }} ({{ .Labels.conclusion }}){{ end }}{{ end }}.'
 
@@ -49,6 +51,7 @@ groups:
     labels:
       severity: security
     annotations:
+      runbook_url: "https://github.com/taradix/tarapulse/blob/main/docs/runbooks/alerts.md#securityscanstale"
       summary: "No successful security scan in 8 days (repository={{ $labels.repository }})"
       description: 'The security scan of {{ $labels.repository }} is {{ with printf `github_security_scan_status{repository=%q}` $labels.repository | query }}{{ with first . }}{{ .Labels.status }}{{ end }}{{ else }}unknown{{ end }}.'
 
@@ -58,5 +61,6 @@ groups:
     labels:
       severity: warn
     annotations:
+      runbook_url: "https://github.com/taradix/tarapulse/blob/main/docs/runbooks/alerts.md#githubsourcedown"
       summary: "GitHub source down (source={{ $labels.source }})"
       description: "The GitHub exporter has failed to collect {{ $labels.source }} for 1h, so its security alerts hold their last state."

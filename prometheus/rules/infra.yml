@@ -6,6 +6,7 @@ groups:
     labels:
       severity: none
     annotations:
+      runbook_url: "https://github.com/taradix/tarapulse/blob/main/docs/runbooks/alerts.md#watchdog"
       summary: "Watchdog"
       description: "Always firing while Prometheus evaluates rules and reaches Alertmanager."
 
@@ -15,6 +16,7 @@ groups:
     labels:
       severity: page
     annotations:
+      runbook_url: "https://github.com/taradix/tarapulse/blob/main/docs/runbooks/alerts.md#targetdown"
       summary: "Target down (host={{ $labels.host }}, job={{ $labels.job }}, instance={{ $labels.instance }})"
       description: "Prometheus cannot scrape {{ $labels.job }} on {{ $labels.instance }} for 5m."
 
@@ -24,6 +26,7 @@ groups:
     labels:
       severity: page
     annotations:
+      runbook_url: "https://github.com/taradix/tarapulse/blob/main/docs/runbooks/alerts.md#databasedown"
       summary: "Database down (cluster={{ $labels.cluster }})"
       description: "The {{ $labels.job }} exporter on {{ $labels.cluster }} cannot reach its database for 5m."
 
@@ -33,6 +36,7 @@ groups:
     labels:
       severity: page
     annotations:
+      runbook_url: "https://github.com/taradix/tarapulse/blob/main/docs/runbooks/alerts.md#probefailed"
       summary: "Probe failed (job={{ $labels.job }}, instance={{ $labels.instance }})"
       description: "The {{ $labels.job }} probe of {{ $labels.instance }} has failed for 5m."
 
@@ -41,6 +45,7 @@ groups:
     labels:
       severity: warn
     annotations:
+      runbook_url: "https://github.com/taradix/tarapulse/blob/main/docs/runbooks/alerts.md#certexpiring"
       summary: "Cert expiring (job={{ $labels.job }}, instance={{ $labels.instance }})"
       description: "A certificate on {{ $labels.instance }} expires in {{ $value | humanizeDuration }}."
 
@@ -53,6 +58,7 @@ groups:
     labels:
       severity: page
     annotations:
+      runbook_url: "https://github.com/taradix/tarapulse/blob/main/docs/runbooks/alerts.md#nodefilesystemlowspace"
       summary: "Low disk space (host={{ $labels.host }}, mount={{ $labels.mountpoint }})"
       description: "Less than 10% disk available for 15m."
 
@@ -62,6 +68,7 @@ groups:
     labels:
       severity: warn
     annotations:
+      runbook_url: "https://github.com/taradix/tarapulse/blob/main/docs/runbooks/alerts.md#nodememorylow"
       summary: "Low memory available (host={{ $labels.host }})"
       description: "Less than 10% memory available for 15m."
 
@@ -71,5 +78,6 @@ groups:
     labels:
       severity: warn
     annotations:
+      runbook_url: "https://github.com/taradix/tarapulse/blob/main/docs/runbooks/alerts.md#scrapedurationhigh"
       summary: "High scrape duration"
       description: "A target scrape took >5s for 10m. Check scrape_interval and heavy exporters (often cAdvisor)."
