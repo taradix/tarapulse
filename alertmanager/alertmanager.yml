@@ -29,6 +29,15 @@ receivers:
       - bot_token_file: /run/secrets/telegram_bot_token
         chat_id_file: /run/secrets/telegram_security_chat_id
         send_resolved: true
+        message: |-
+          {{- $repository := .GroupLabels.repository -}}
+          {{ if .Alerts.Firing }}🔴{{ else }}✅{{ end }} <b>{{ .GroupLabels.alertname }}</b> {{ $repository }}: {{ len .Alerts.Firing }} firing{{ with .Alerts.Resolved }}, {{ len . }} resolved{{ end }}
+          {{- range $i, $alert := .Alerts.Firing }}{{ if lt $i 10 }}
+          • {{ $summary := reReplaceAll "^(.{117}).{4,}$" "${1}..." $alert.Annotations.summary }}{{ if match "^https://" $alert.Annotations.description }}<a href="{{ $alert.Annotations.description }}">{{ $summary }}</a>{{ else }}{{ $summary }}{{ end }}
+          {{- end }}{{ end }}
+          {{- if gt (len .Alerts.Firing) 10 }}
+          … <a href="https://github.com/{{ $repository }}/security">all of them</a>
+          {{- end }}
   - name: "warn"
     telegram_configs:
       - bot_token_file: /run/secrets/telegram_bot_token
