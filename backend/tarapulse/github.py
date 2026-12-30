@@ -336,14 +336,22 @@ class SecurityCollector(Collector):
 
 
 def report(state: State) -> tuple[list[str], bool]:
-    """Lines describing what a poll collected, without titles or secrets, and whether every source succeeded."""
+    """Lines describing what a poll collected, without titles or secrets, and whether it's complete.
+
+    Complete means every source succeeded and the app can access every
+    expected repository. An inaccessible one leaves its source up, since the
+    others still update, and SecurityScanStale alerts on it.
+    """
     lines = [
         f"{source}: {'up' if state.up.get(source) else 'DOWN'}"
         + (f", {len(state.alerts.get(source, []))} open alerts" if source in ALERT_SOURCES else "")
         for source in SOURCES
     ]
     lines += [f"{s.repository}: {s.status}" for s in sorted(state.scans.values(), key=lambda s: s.repository)]
-    return lines, all(state.up.get(source) for source in SOURCES)
+    inaccessible = [s for s in state.scans.values() if s.status == "inaccessible"]
+    if inaccessible:
+        lines.append(f"{len(inaccessible)} expected repositories are outside the app's installation")
+    return lines, all(state.up.get(source) for source in SOURCES) and not inaccessible
 
 
 def main(argv: list[str]) -> None:  # pragma: no cover

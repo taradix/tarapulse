@@ -58,7 +58,11 @@ Setup:
 
    It prints each source, up or down with its count of open alerts, and the
    scan status of each expected repository. It exits non-zero when a source
-   is down. An ``inaccessible`` repository is outside the app's installation.
+   is down or an expected repository is ``inaccessible``, outside the app's
+   installation. It checks against the organization's repositories as the
+   app lists them, which may leave out private repositories outside the
+   installation, so compare with the organization's own list when it has
+   private ones.
 
 Each poll collects four sources on their own: the code scanning, Dependabot
 and secret scanning alerts, and the workflow runs. A source that fails keeps
@@ -68,14 +72,21 @@ reads as a resolution. They hold through failed scrapes too, and a down
 exporter pages as ``TargetDown``. An alert closed on GitHub resolves on the
 next poll.
 
+The hold reads each rule's own ``ALERTS`` series, so it survives a
+Prometheus restart within the 5-minute lookback. A longer Prometheus outage
+resolves the alerts in Alertmanager, as it does every alert, once
+Prometheus stops renewing them, and the Watchdog's deadman reports the
+outage. They fire again once Prometheus is back and the sources are up.
+
 A scan's status follows its last completed run: ``success``; ``failure`` for
 failure, timed_out and startup_failure, which alerts at once; ``incomplete``
 for cancelled, skipped, neutral, action_required and stale, which scanned
 nothing; ``unknown`` for other conclusions or before its runs load. Otherwise
 it's ``never_completed``, ``missing`` without the workflow, or
 ``inaccessible``. Whatever the status, ``SecurityScanStale`` fires when an
-expected repository has had no successful scan in 8 days, after a day's grace
-for new repositories.
+expected repository has had no successful scan in 8 days, after a day's
+grace: about 9 days after the last success, so a missed weekly scan plus two
+days, or a day after a repository is expected without one.
 
 The security chat gets one message per alert rule and repository, listing its
 alerts, repeated weekly while they fire, and another as they resolve. Alerts are identified by their

@@ -225,12 +225,38 @@ def test_poll_scan(runs, expected):
 
 
 def test_poll_scan_inaccessible():
-    """A repository outside the app's installation should be inaccessible."""
-    github = FakeGitHub(routes(**{"GET /orgs/org/repos": httpx.Response(200, json=[repo()])}))
+    """A repository outside the app's installation should be inaccessible, while the installed ones update."""
+    github = FakeGitHub(routes(**{
+        "GET /orgs/org/repos": httpx.Response(200, json=[repo(), repo("outside")]),
+        "GET /installation/repositories": httpx.Response(200, json={"repositories": [repo()]}),
+        RUNS_URL: runs_by_status([], []),
+    }))
 
     state = polled(github)
 
-    assert_that(state.scans, equal_to({"org/repo": Scan("org/repo", "inaccessible")}))
+    assert_that(state.scans, equal_to({
+        "org/repo": Scan("org/repo", "never_completed"),
+        "org/outside": Scan("org/outside", "inaccessible"),
+    }))
+    assert_that(state.up, has_entries(workflow_runs=True))
+
+
+@pytest.mark.parametrize("excluded, complete", [
+    pytest.param(set(), False, id="expected"),
+    pytest.param({"outside"}, True, id="excluded"),
+])
+def test_report_inaccessible(excluded, complete):
+    """The report should be incomplete for an inaccessible expected repository, but not an excluded one."""
+    github = FakeGitHub(routes(**{
+        "GET /orgs/org/repos": httpx.Response(200, json=[repo(), repo("outside")]),
+        "GET /installation/repositories": httpx.Response(200, json={"repositories": [repo()]}),
+        RUNS_URL: runs_by_status([], []),
+    }))
+    state = polled(github, excluded=excluded)
+
+    _, ok = report(state)
+
+    assert_that(ok, equal_to(complete))
 
 
 def test_poll_expected_repositories():
