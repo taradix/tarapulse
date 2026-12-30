@@ -1,0 +1,259 @@
+rule_files:
+  - ../rules/security.yml
+
+evaluation_interval: 30s
+
+tests:
+  - name: High and critical alerts, and secrets, fire
+    interval: 1m
+    input_series:
+      - series: 'github_security_alert_info{repository="org/repo", kind="dependabot", number="1", github_severity="critical", title="RCE", url="u"}'
+        values: '1x5'
+      - series: 'github_security_alert_info{repository="org/repo", kind="code_scanning", number="2", github_severity="medium", title="Medium", url="u"}'
+        values: '1x5'
+      - series: 'github_security_alert_info{repository="org/repo", kind="secret_scanning", number="3", github_severity="unknown", title="GitHub Personal Access Token", url="u"}'
+        values: '1x5'
+      - series: 'github_security_source_up{source="dependabot"}'
+        values: '1x5'
+      - series: 'github_security_source_up{source="code_scanning"}'
+        values: '1x5'
+      - series: 'github_security_source_up{source="secret_scanning"}'
+        values: '1x5'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: SecurityAlertOpen
+        exp_alerts:
+          - exp_labels:
+              severity: security
+              repository: org/repo
+              kind: dependabot
+              number: "1"
+            exp_annotations:
+              summary: "[CRITICAL] org/repo: RCE"
+              description: https://github.com/org/repo/security/dependabot/1
+          - exp_labels:
+              severity: security
+              repository: org/repo
+              kind: secret_scanning
+              number: "3"
+            exp_annotations:
+              summary: "[UNKNOWN] org/repo: GitHub Personal Access Token"
+              description: https://github.com/org/repo/security/secret-scanning/3
+
+  - name: A new title or severity keeps the alert
+    interval: 1m
+    input_series:
+      - series: 'github_security_alert_info{repository="org/repo", kind="dependabot", number="1", github_severity="high", title="Old", url="u"}'
+        values: '1 1 stale'
+      - series: 'github_security_alert_info{repository="org/repo", kind="dependabot", number="1", github_severity="critical", title="New", url="u"}'
+        values: '_ _ 1 1 1'
+      - series: 'github_security_source_up{source="dependabot"}'
+        values: '1x5'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: SecurityAlertOpen
+        exp_alerts:
+          - exp_labels:
+              severity: security
+              repository: org/repo
+              kind: dependabot
+              number: "1"
+            exp_annotations:
+              summary: "[CRITICAL] org/repo: New"
+              description: https://github.com/org/repo/security/dependabot/1
+
+  - name: An alert escalated to high fires
+    interval: 1m
+    input_series:
+      - series: 'github_security_alert_info{repository="org/repo", kind="dependabot", number="1", github_severity="medium", title="T", url="u"}'
+        values: '1 1 stale'
+      - series: 'github_security_alert_info{repository="org/repo", kind="dependabot", number="1", github_severity="high", title="T", url="u"}'
+        values: '_ _ 1 1 1'
+      - series: 'github_security_source_up{source="dependabot"}'
+        values: '1x5'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: SecurityAlertOpen
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: SecurityAlertOpen
+        exp_alerts:
+          - exp_labels:
+              severity: security
+              repository: org/repo
+              kind: dependabot
+              number: "1"
+            exp_annotations:
+              summary: "[HIGH] org/repo: T"
+              description: https://github.com/org/repo/security/dependabot/1
+
+  - name: An alert holds while its source is down, and resolves once it's back
+    interval: 1m
+    input_series:
+      - series: 'github_security_alert_info{repository="org/repo", kind="dependabot", number="1", github_severity="high", title="T", url="u"}'
+        values: '1 1 stale'
+      - series: 'github_security_source_up{source="dependabot"}'
+        values: '1 1 0 0 1 1 1'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: SecurityAlertOpen
+        exp_alerts:
+          - exp_labels:
+              severity: security
+              repository: org/repo
+              kind: dependabot
+              number: "1"
+            exp_annotations:
+              summary: "org/repo: dependabot alert 1"
+              description: https://github.com/org/repo/security/dependabot/1
+      - eval_time: 5m
+        alertname: SecurityAlertOpen
+        exp_alerts: []
+
+  - name: An alert holds through failed scrapes of the exporter
+    interval: 1m
+    input_series:
+      - series: 'github_security_alert_info{repository="org/repo", kind="dependabot", number="1", github_severity="high", title="T", url="u"}'
+        values: '1 1 stale stale 1 1'
+      - series: 'github_security_source_up{source="dependabot"}'
+        values: '1 1 stale stale 1 1'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: SecurityAlertOpen
+        exp_alerts:
+          - exp_labels:
+              severity: security
+              repository: org/repo
+              kind: dependabot
+              number: "1"
+            exp_annotations:
+              summary: "org/repo: dependabot alert 1"
+              description: https://github.com/org/repo/security/dependabot/1
+
+  - name: An alert closed on GitHub resolves at once
+    interval: 1m
+    input_series:
+      - series: 'github_security_alert_info{repository="org/repo", kind="dependabot", number="1", github_severity="high", title="T", url="u"}'
+        values: '1 1 stale'
+      - series: 'github_security_source_up{source="dependabot"}'
+        values: '1x5'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: SecurityAlertOpen
+        exp_alerts:
+          - exp_labels:
+              severity: security
+              repository: org/repo
+              kind: dependabot
+              number: "1"
+            exp_annotations:
+              summary: "[HIGH] org/repo: T"
+              description: https://github.com/org/repo/security/dependabot/1
+      - eval_time: 3m
+        alertname: SecurityAlertOpen
+        exp_alerts: []
+
+  - name: A failed scan fires, holds while the runs are down, and resolves
+    interval: 1m
+    input_series:
+      - series: 'github_security_scan_status{repository="org/repo", status="failure", conclusion="timed_out"}'
+        values: '1 1 stale'
+      - series: 'github_security_scan_status{repository="org/other", status="incomplete", conclusion="cancelled"}'
+        values: '1x6'
+      - series: 'github_security_source_up{source="workflow_runs"}'
+        values: '1 1 0 0 1 1 1'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: SecurityScanFailed
+        exp_alerts:
+          - exp_labels:
+              severity: security
+              repository: org/repo
+            exp_annotations:
+              summary: Security scan failed (repository=org/repo)
+              description: The last completed security-scan run of org/repo failed (timed_out).
+      - eval_time: 3m
+        alertname: SecurityScanFailed
+        exp_alerts:
+          - exp_labels:
+              severity: security
+              repository: org/repo
+            exp_annotations:
+              summary: Security scan failed (repository=org/repo)
+              description: The last completed security-scan run of org/repo failed.
+      - eval_time: 5m
+        alertname: SecurityScanFailed
+        exp_alerts: []
+
+  - name: A missing scan fires a day after it's expected, but not a recent one or an unexpected one
+    interval: 5m
+    input_series:
+      - series: 'github_security_scan_expected{repository="org/missing"}'
+        values: '1x330'
+      - series: 'github_security_scan_status{repository="org/missing", status="missing"}'
+        values: '1x330'
+      - series: 'github_security_scan_expected{repository="org/fresh"}'
+        values: '1x330'
+      - series: 'github_security_scan_last_success_timestamp_seconds{repository="org/fresh"}'
+        values: '0+300x330'
+      - series: 'github_security_scan_status{repository="org/excluded", status="missing"}'
+        values: '1x330'
+      - series: 'github_security_source_up{source="workflow_runs"}'
+        values: '1x330'
+    alert_rule_test:
+      - eval_time: 23h
+        alertname: SecurityScanStale
+        exp_alerts: []
+      - eval_time: 25h
+        alertname: SecurityScanStale
+        exp_alerts:
+          - exp_labels:
+              severity: security
+              repository: org/missing
+            exp_annotations:
+              summary: No successful security scan in 8 days (repository=org/missing)
+              description: The security scan of org/missing is missing.
+
+  - name: A scan whose last success is over 8 days old fires a day later
+    interval: 5m
+    input_series:
+      - series: 'github_security_scan_expected{repository="org/stopped"}'
+        values: '1x2800'
+      - series: 'github_security_scan_status{repository="org/stopped", status="incomplete", conclusion="skipped"}'
+        values: '1x2800'
+      - series: 'github_security_scan_last_success_timestamp_seconds{repository="org/stopped"}'
+        values: '0x2800'
+      - series: 'github_security_source_up{source="workflow_runs"}'
+        values: '1x2800'
+    alert_rule_test:
+      - eval_time: 8d12h
+        alertname: SecurityScanStale
+        exp_alerts: []
+      - eval_time: 9d1h
+        alertname: SecurityScanStale
+        exp_alerts:
+          - exp_labels:
+              severity: security
+              repository: org/stopped
+            exp_annotations:
+              summary: No successful security scan in 8 days (repository=org/stopped)
+              description: The security scan of org/stopped is incomplete.
+
+  - name: A source down for an hour fires
+    interval: 5m
+    input_series:
+      - series: 'github_security_source_up{source="dependabot"}'
+        values: '0x15'
+    alert_rule_test:
+      - eval_time: 55m
+        alertname: GitHubSourceDown
+        exp_alerts: []
+      - eval_time: 65m
+        alertname: GitHubSourceDown
+        exp_alerts:
+          - exp_labels:
+              severity: warn
+              source: dependabot
+            exp_annotations:
+              summary: GitHub source down (source=dependabot)
+              description: The GitHub exporter has failed to collect dependabot for 1h, so its security alerts hold their last state.

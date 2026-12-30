@@ -15,6 +15,7 @@ services:
     secrets:
       - telegram_bot_token
       - telegram_page_chat_id
+      - telegram_security_chat_id
       - telegram_warn_chat_id
     networks:
       default:
@@ -23,6 +24,7 @@ services:
     command:
       - --config.file=/etc/alertmanager/alertmanager.yml
       - --storage.path=/alertmanager
+      - --data.retention=192h
     restart: always
     healthcheck:
       test: [ "CMD", "wget", "--spider", "-q", "http://127.0.0.1:9093/-/healthy" ]
@@ -98,9 +100,25 @@ services:
       interval: 10s
       timeout: 5s
 
+  github-exporter:
+    image: ghcr.io/taradix/tarapulse-backend:${IMAGE_TAG:-dev}
+    build: backend
+    secrets:
+      - github_app_private_key
+    environment:
+      - GITHUB_APP_ID=${GITHUB_APP_ID:-}
+      - GITHUB_APP_PRIVATE_KEY_FILE=/run/secrets/github_app_private_key
+      - GITHUB_ORG=${GITHUB_ORG:-}
+      - GITHUB_SECURITY_EXCLUDED=${GITHUB_SECURITY_EXCLUDED:-}
+    networks:
+      default:
+        aliases:
+          - tarapulse-github-exporter
+    command: [ "python", "-m", "tarapulse.github" ]
+    restart: always
+
   grafana:
     image: grafana/grafana:12.4.0-20047394513@sha256:78ca0678a4179de1b349da8fe673dee21e597a67d3782a86ec438f562dc17b6b
-    entrypoint: ['sh', '-c', ': "$${GF_SECURITY_ADMIN_PASSWORD:?}"; exec /run.sh']
     depends_on:
       prometheus:
         condition: service_started
@@ -123,6 +141,7 @@ services:
       default:
         aliases:
           - tarapulse-grafana
+    entrypoint: [ 'sh', '-c', ': "$${GF_SECURITY_ADMIN_PASSWORD:?}"; exec /run.sh' ]
     restart: always
     healthcheck:
       test: [ "CMD", "wget", "--spider", "-q", "http://127.0.0.1:3000/api/health" ]
@@ -243,11 +262,15 @@ volumes:
   tempo-data:
 
 secrets:
+  github_app_private_key:
+    environment: GITHUB_APP_PRIVATE_KEY
   probe_password:
     environment: PROBE_PASSWORD
   telegram_bot_token:
     environment: TELEGRAM_BOT_TOKEN
   telegram_page_chat_id:
     environment: TELEGRAM_PAGE_CHAT_ID
+  telegram_security_chat_id:
+    environment: TELEGRAM_SECURITY_CHAT_ID
   telegram_warn_chat_id:
     environment: TELEGRAM_WARN_CHAT_ID
