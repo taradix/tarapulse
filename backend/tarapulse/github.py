@@ -92,6 +92,18 @@ def timestamp(value: str) -> float:
     return datetime.fromisoformat(value).timestamp()
 
 
+def describe(error: Exception) -> str:
+    """The error, with GitHub's message when it gave one, like the permission a 403 lacks."""
+    if isinstance(error, httpx.HTTPStatusError):
+        try:
+            data = error.response.json()
+        except ValueError:
+            data = None
+        message = data.get("message") if isinstance(data, dict) else None
+        return f"{error.response.status_code} for {error.request.url.path}: {message or error.response.reason_phrase}"
+    return repr(error)
+
+
 def conclusion_status(conclusion: str) -> str:
     if conclusion == "success":
         return "success"
@@ -214,7 +226,7 @@ def poll_alerts(github: GitHubApp, state: State) -> None:
         try:
             alerts = [parse(a) for a in github.get_all(f"/orgs/{github.org}/{path}", {"state": "open", **params})]
         except POLL_ERRORS as e:
-            logger.warning("Failed to collect %(source)s, keeping its last results: %(error)r", {"source": source, "error": e})
+            logger.warning("Failed to collect %(source)s, keeping its last results: %(error)s", {"source": source, "error": describe(e)})
             state.up[source] = False
             continue
         state.alerts[source] = alerts
@@ -231,7 +243,7 @@ def poll_scans(github: GitHubApp, state: State, workflow: str, excluded: set[str
         repos = github.get_all(f"/orgs/{github.org}/repos", {"type": "all"})
         accessible = {r["full_name"] for r in github.get_all("/installation/repositories", key="repositories")}
     except POLL_ERRORS as e:
-        logger.warning("Failed to list the repositories, keeping the last scans: %(error)r", {"error": e})
+        logger.warning("Failed to list the repositories, keeping the last scans: %(error)s", {"error": describe(e)})
         state.up[WORKFLOW_RUNS] = False
         return
 
@@ -246,7 +258,7 @@ def poll_scans(github: GitHubApp, state: State, workflow: str, excluded: set[str
         try:
             scans[name] = repository_scan(github, repo, workflow)
         except POLL_ERRORS as e:
-            logger.warning("Failed to collect the scan of %(name)s, keeping its last one: %(error)r", {"name": name, "error": e})
+            logger.warning("Failed to collect the scan of %(name)s, keeping its last one: %(error)s", {"name": name, "error": describe(e)})
             scans[name] = state.scans.get(name, Scan(name, "unknown"))
             up = False
 

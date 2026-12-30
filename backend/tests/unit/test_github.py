@@ -21,6 +21,7 @@ from tarapulse.github import (
     State,
     code_scanning_alert,
     conclusion_status,
+    describe,
     poll,
     report,
 )
@@ -362,3 +363,20 @@ def test_report():
         "org/repo: missing",
     ))
     assert_that(ok, equal_to(False))
+
+
+@pytest.mark.parametrize("response, expected", [
+    pytest.param(
+        httpx.Response(403, json={"message": "Resource not accessible by integration"}),
+        "403 for /orgs/org/dependabot/alerts: Resource not accessible by integration", id="message",
+    ),
+    pytest.param(httpx.Response(502, text="<html>"), "502 for /orgs/org/dependabot/alerts: Bad Gateway", id="no message"),
+])
+def test_describe_http_error(response, expected):
+    """An HTTP error should be described with GitHub's message, else the status's reason."""
+    github = FakeGitHub(routes(**{"GET /orgs/org/dependabot/alerts": response}))
+
+    with pytest.raises(httpx.HTTPStatusError) as e:
+        github.app().get_all("/orgs/org/dependabot/alerts")
+
+    assert_that(describe(e.value), equal_to(expected))
