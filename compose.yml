@@ -109,6 +109,7 @@ services:
       - GITHUB_APP_ID=${GITHUB_APP_ID:-}
       - GITHUB_APP_PRIVATE_KEY_FILE=/run/secrets/github_app_private_key
       - GITHUB_ORG=${GITHUB_ORG:-}
+      - GITHUB_SECURITY_EXCLUDED=${GITHUB_SECURITY_EXCLUDED:-}
     networks:
       default:
         aliases:

@@ -1,35 +1,62 @@
 groups:
 - name: security
   rules:
+  # Identified by repository, kind and number only, so a new title or
+  # severity updates the message instead of firing anew; the message looks
+  # them up. Alerts hold while their source is down or unscraped, so an
+  # outage never reads as resolved.
   - alert: SecurityAlertOpen
-    expr: github_security_alert_open{github_severity=~"critical|high"} or github_security_alert_open{kind="secret_scanning"}
-    keep_firing_for: 1h
+    expr: |
+      max by (repository, kind, number) (
+        github_security_alert_info{github_severity=~"critical|high"} or github_security_alert_info{kind="secret_scanning"}
+      )
+      or (
+        max by (repository, kind, number) (ALERTS{alertname="SecurityAlertOpen", alertstate="firing"})
+        unless on (kind) label_replace(github_security_source_up == 1, "kind", "$1", "source", "(.*)")
+      )
     labels:
       severity: security
     annotations:
-      summary: "[{{ $labels.github_severity | toUpper }}] {{ $labels.repository }}: {{ $labels.title }}"
-      description: "{{ $labels.url }}"
+      summary: '{{ with printf `github_security_alert_info{repository=%q,kind=%q,number=%q}` $labels.repository $labels.kind $labels.number | query }}{{ with first . }}[{{ .Labels.github_severity | toUpper }}] {{ .Labels.repository }}: {{ .Labels.title }}{{ end }}{{ else }}{{ $labels.repository }}: {{ $labels.kind }} alert {{ $labels.number }}{{ end }}'
+      description: 'https://github.com/{{ $labels.repository }}/security/{{ reReplaceAll "_" "-" $labels.kind }}/{{ $labels.number }}'
 
   - alert: SecurityScanFailed
-    expr: github_security_scan_last_run_success == 0
+    expr: |
+      max by (repository) (github_security_scan_status{status="failure"})
+      or (
+        max by (repository) (ALERTS{alertname="SecurityScanFailed", alertstate="firing"})
+        unless on () (github_security_source_up{source="workflow_runs"} == 1)
+      )
     labels:
       severity: security
     annotations:
       summary: "Security scan failed (repository={{ $labels.repository }})"
-      description: "The last security-scan run of {{ $labels.repository }} failed."
+      description: 'The last completed security-scan run of {{ $labels.repository }} failed{{ with printf `github_security_scan_status{repository=%q}` $labels.repository | query }}{{ with first . }} ({{ .Labels.conclusion }}){{ end }}{{ end }}.'
 
+  # Covers missing workflows, runs that never completed or never succeeded,
+  # and scans that stopped, a day after they're expected.
   - alert: SecurityScanStale
-    expr: time() - github_security_scan_last_run_timestamp_seconds > 8 * 86400
+    expr: |
+      (
+        max by (repository) (github_security_scan_expected)
+        unless on (repository) (time() - github_security_scan_last_success_timestamp_seconds < 8 * 86400)
+      )
+      or (
+        max by (repository) (ALERTS{alertname="SecurityScanStale", alertstate="firing"})
+        unless on () (github_security_source_up{source="workflow_runs"} == 1)
+      )
+    for: 1d
     labels:
       severity: security
     annotations:
-      summary: "Security scan stale (repository={{ $labels.repository }})"
-      description: "The last security-scan run of {{ $labels.repository }} ended {{ $value | humanizeDuration }} ago."
+      summary: "No successful security scan in 8 days (repository={{ $labels.repository }})"
+      description: 'The security scan of {{ $labels.repository }} is {{ with printf `github_security_scan_status{repository=%q}` $labels.repository | query }}{{ with first . }}{{ .Labels.status }}{{ end }}{{ else }}unknown{{ end }}.'
 
-  - alert: GitHubPollStale
-    expr: time() - github_security_last_poll_timestamp_seconds > 3600
+  - alert: GitHubSourceDown
+    expr: github_security_source_up == 0
+    for: 1h
     labels:
       severity: warn
     annotations:
-      summary: "GitHub poll stale"
-      description: "The GitHub exporter last polled GitHub {{ $value | humanizeDuration }} ago, so security alerts aren't current."
+      summary: "GitHub source down (source={{ $labels.source }})"
+      description: "The GitHub exporter has failed to collect {{ $labels.source }} for 1h, so its security alerts hold their last state."

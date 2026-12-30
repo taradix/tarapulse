@@ -10,9 +10,10 @@ Monitoring hub with status page, dashboards and alerts. It federates the
 `docs/adr/0001-a-probe-per-host.rst <docs/adr/0001-a-probe-per-host.rst>`_.
 Projects evaluate their own alerts, which it re-fires, as decided in
 `docs/adr/0002-projects-own-their-alerts.rst <docs/adr/0002-projects-own-their-alerts.rst>`_.
-Its GitHub exporter polls the organization's open security alerts and the
+Its `GitHub exporter`_ polls the organization's open security alerts and the
 runs of each repository's ``security-scan`` workflow. High and critical
-alerts, exposed secrets, and failed or stale scans go to the security chat.
+alerts, exposed secrets, and failed, missing or stale scans go to the security
+chat.
 
 Setup
 -----
@@ -26,14 +27,61 @@ Copy ``.env.example`` to ``.env`` and fill in the values:
 Issue the first certificate, as described in `taracert
 <https://github.com/taradix/taracert#first-certificate>`_.
 
-For the GitHub exporter, create a GitHub App owned by the organization, with
-no webhook and read-only repository permissions on actions, code scanning
-alerts, Dependabot alerts, metadata and secret scanning alerts. Install it on
-all repositories, generate a private key, and set ``GITHUB_ORG``,
-``GITHUB_APP_ID`` and ``GITHUB_APP_PRIVATE_KEY`` in ``.env``.
+Set up the `GitHub exporter`_, or leave ``GITHUB_APP_PRIVATE_KEY`` empty
+without it.
 
 Deploy:
 
 .. code-block:: text
 
     make deploy
+
+GitHub exporter
+---------------
+
+Setup:
+
+1. Create a Telegram chat for security alerts, add the bot, and set
+   ``TELEGRAM_SECURITY_CHAT_ID`` in ``.env``.
+2. Create a GitHub App owned by the organization, with no webhook and
+   read-only repository permissions on actions, code scanning alerts,
+   Dependabot alerts, metadata and secret scanning alerts. Install it on all
+   repositories and generate a private key.
+3. Set ``GITHUB_ORG``, ``GITHUB_APP_ID`` and ``GITHUB_APP_PRIVATE_KEY`` in
+   ``.env``, and ``GITHUB_SECURITY_EXCLUDED`` for the repositories that won't
+   run the scan.
+4. Check that the app reaches every source and repository, before deploying:
+
+   .. code-block:: text
+
+       docker compose run --rm github-exporter python -m tarapulse.github --check
+
+   It prints each source, up or down with its count of open alerts, and the
+   scan status of each expected repository. It exits non-zero when a source
+   is down. An ``inaccessible`` repository is outside the app's installation.
+
+Each poll collects four sources on their own: the code scanning, Dependabot
+and secret scanning alerts, and the workflow runs. A source that fails keeps
+its last results, ``github_security_source_up`` turns 0, and ``GitHubSourceDown``
+warns after an hour. Meanwhile, its firing alerts hold, so a failure never
+reads as a resolution. They hold through failed scrapes too, and a down
+exporter pages as ``TargetDown``. An alert closed on GitHub resolves on the
+next poll.
+
+A scan's status follows its last completed run: ``success``; ``failure`` for
+failure, timed_out and startup_failure, which alerts at once; ``incomplete``
+for cancelled, skipped, neutral, action_required and stale, which scanned
+nothing; ``unknown`` for other conclusions or before its runs load. Otherwise
+it's ``never_completed``, ``missing`` without the workflow, or
+``inaccessible``. Whatever the status, ``SecurityScanStale`` fires when an
+expected repository has had no successful scan in 8 days, after a day's grace
+for new repositories.
+
+The security chat gets one message per alert rule and repository, listing its
+alerts, repeated weekly while they fire, and another as they resolve. Alerts are identified by their
+repository, kind and number, so a new title or severity updates the next
+message rather than sending another, while an alert raised to high or
+critical fires.
+
+To roll back, revert the change and deploy. The exporter's settings in
+``.env`` are then unused.
