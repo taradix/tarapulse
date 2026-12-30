@@ -8,5 +8,6 @@ check:
 	@echo "==> Testing Alertmanager routes..."
 	@$(AMTOOL) config routes test --config.file=/etc/alertmanager/alertmanager.yml --verify.receivers=page severity=page
 	@$(AMTOOL) config routes test --config.file=/etc/alertmanager/alertmanager.yml --verify.receivers=warn severity=warn
+	@$(AMTOOL) config routes test --config.file=/etc/alertmanager/alertmanager.yml --verify.receivers=security alertname=SecurityAlertOpen severity=security
 	@$(AMTOOL) config routes test --config.file=/etc/alertmanager/alertmanager.yml --verify.receivers=null alertname=Watchdog severity=none
 	@$(AMTOOL) config routes test --config.file=/etc/alertmanager/alertmanager.yml --verify.receivers=warn alertname=ProjectAlert severity=warn

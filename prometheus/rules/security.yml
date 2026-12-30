@@ -1,0 +1,35 @@
+groups:
+- name: security
+  rules:
+  - alert: SecurityAlertOpen
+    expr: github_security_alert_open{github_severity=~"critical|high"} or github_security_alert_open{kind="secret_scanning"}
+    keep_firing_for: 1h
+    labels:
+      severity: security
+    annotations:
+      summary: "[{{ $labels.github_severity | toUpper }}] {{ $labels.repository }}: {{ $labels.title }}"
+      description: "{{ $labels.url }}"
+
+  - alert: SecurityScanFailed
+    expr: github_security_scan_last_run_success == 0
+    labels:
+      severity: security
+    annotations:
+      summary: "Security scan failed (repository={{ $labels.repository }})"
+      description: "The last security-scan run of {{ $labels.repository }} failed."
+
+  - alert: SecurityScanStale
+    expr: time() - github_security_scan_last_run_timestamp_seconds > 8 * 86400
+    labels:
+      severity: security
+    annotations:
+      summary: "Security scan stale (repository={{ $labels.repository }})"
+      description: "The last security-scan run of {{ $labels.repository }} ended {{ $value | humanizeDuration }} ago."
+
+  - alert: GitHubPollStale
+    expr: time() - github_security_last_poll_timestamp_seconds > 3600
+    labels:
+      severity: warn
+    annotations:
+      summary: "GitHub poll stale"
+      description: "The GitHub exporter last polled GitHub {{ $value | humanizeDuration }} ago, so security alerts aren't current."

@@ -12,6 +12,10 @@ route:
       receiver: "null"
     - matchers: [severity=warn]
       receiver: "warn"
+    - matchers: [severity=security]
+      receiver: "security"
+      group_by: ["alertname", "repository"]
+      repeat_interval: 168h
 
 receivers:
   - name: "null"
@@ -19,6 +23,11 @@ receivers:
     telegram_configs:
       - bot_token_file: /run/secrets/telegram_bot_token
         chat_id_file: /run/secrets/telegram_page_chat_id
+        send_resolved: true
+  - name: "security"
+    telegram_configs:
+      - bot_token_file: /run/secrets/telegram_bot_token
+        chat_id_file: /run/secrets/telegram_security_chat_id
         send_resolved: true
   - name: "warn"
     telegram_configs:

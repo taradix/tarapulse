@@ -1,0 +1,117 @@
+rule_files:
+  - ../rules/security.yml
+
+evaluation_interval: 30s
+
+tests:
+  - name: High and critical alerts, and secrets, fire
+    interval: 30s
+    input_series:
+      - series: 'github_security_alert_open{repository="org/repo", kind="dependabot", number="1", github_severity="critical", title="RCE", url="https://github.com/org/repo/security/dependabot/1"}'
+        values: '1x4'
+      - series: 'github_security_alert_open{repository="org/repo", kind="code_scanning", number="2", github_severity="medium", title="Medium", url="https://github.com/org/repo/security/code-scanning/2"}'
+        values: '1x4'
+      - series: 'github_security_alert_open{repository="org/repo", kind="secret_scanning", number="3", github_severity="unknown", title="GitHub Personal Access Token", url="https://github.com/org/repo/security/secret-scanning/3"}'
+        values: '1x4'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: SecurityAlertOpen
+        exp_alerts:
+          - exp_labels:
+              severity: security
+              repository: org/repo
+              kind: dependabot
+              number: "1"
+              github_severity: critical
+              title: RCE
+              url: https://github.com/org/repo/security/dependabot/1
+            exp_annotations:
+              summary: "[CRITICAL] org/repo: RCE"
+              description: https://github.com/org/repo/security/dependabot/1
+          - exp_labels:
+              severity: security
+              repository: org/repo
+              kind: secret_scanning
+              number: "3"
+              github_severity: unknown
+              title: GitHub Personal Access Token
+              url: https://github.com/org/repo/security/secret-scanning/3
+            exp_annotations:
+              summary: "[UNKNOWN] org/repo: GitHub Personal Access Token"
+              description: https://github.com/org/repo/security/secret-scanning/3
+
+  - name: An alert keeps firing through an exporter restart
+    interval: 30s
+    input_series:
+      - series: 'github_security_alert_open{repository="org/repo", kind="dependabot", number="1", github_severity="high", title="RCE", url="u"}'
+        values: '1 _x4 1x4'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: SecurityAlertOpen
+        exp_alerts:
+          - exp_labels:
+              severity: security
+              repository: org/repo
+              kind: dependabot
+              number: "1"
+              github_severity: high
+              title: RCE
+              url: u
+            exp_annotations:
+              summary: "[HIGH] org/repo: RCE"
+              description: u
+
+  - name: A failed scan fires
+    interval: 30s
+    input_series:
+      - series: 'github_security_scan_last_run_success{repository="org/repo"}'
+        values: '0x4'
+      - series: 'github_security_scan_last_run_success{repository="org/other"}'
+        values: '1x4'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: SecurityScanFailed
+        exp_alerts:
+          - exp_labels:
+              severity: security
+              repository: org/repo
+            exp_annotations:
+              summary: Security scan failed (repository=org/repo)
+              description: The last security-scan run of org/repo failed.
+
+  - name: A scan older than 8 days fires
+    interval: 1d
+    input_series:
+      - series: 'github_security_scan_last_run_timestamp_seconds{repository="org/repo"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 8d
+        alertname: SecurityScanStale
+        exp_alerts: []
+      - eval_time: 9d
+        alertname: SecurityScanStale
+        exp_alerts:
+          - exp_labels:
+              severity: security
+              repository: org/repo
+            exp_annotations:
+              summary: Security scan stale (repository=org/repo)
+              description: The last security-scan run of org/repo ended 9d 0h 0m 0s ago.
+
+  - name: A poll older than an hour fires
+    interval: 10m
+    input_series:
+      - series: 'github_security_last_poll_timestamp_seconds'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: GitHubPollStale
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: GitHubPollStale
+        exp_alerts:
+          - exp_labels:
+              severity: warn
+            exp_annotations:
+              summary: GitHub poll stale
+              description: The GitHub exporter last polled GitHub 1h 10m 0s ago, so security alerts aren't current.
