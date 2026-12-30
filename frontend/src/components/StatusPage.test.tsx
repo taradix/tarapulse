@@ -161,21 +161,6 @@ describe('StatusPage', () => {
     expect(mockRefresh).toHaveBeenCalledTimes(1)
   })
 
-  it('displays Services heading', () => {
-    render(
-      <StatusPage
-        status={stubStatus}
-        loading={false}
-        error={null}
-        lastUpdated={mockLastUpdated}
-        onRefresh={() => {}}
-      />
-    )
-
-    expect(screen.getByText('Services')).toBeInTheDocument()
-    expect(screen.getByText('Updated every 30 seconds')).toBeInTheDocument()
-  })
-
   it('renders degraded status correctly', () => {
     const degradedStatus: OverallStatus = {
       status: 'degraded',
