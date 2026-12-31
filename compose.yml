@@ -118,7 +118,7 @@ services:
     restart: always
 
   grafana:
-    image: grafana/grafana:12.4.0-20047394513@sha256:78ca0678a4179de1b349da8fe673dee21e597a67d3782a86ec438f562dc17b6b
+    image: grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
     depends_on:
       prometheus:
         condition: service_started
