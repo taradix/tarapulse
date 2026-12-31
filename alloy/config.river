@@ -4,7 +4,7 @@ logging {
 }
 
 discovery.docker "local" {
-  host = "unix:///var/run/docker.sock"
+  host = "tcp://tarapulse-docker-proxy:2375"
 }
 
 discovery.relabel "docker_logs" {
@@ -39,7 +39,7 @@ loki.write "to_loki" {
 
 loki.source.docker "containers" {
   targets = discovery.relabel.docker_logs.output
-  host    = "unix:///var/run/docker.sock"
+  host    = "tcp://tarapulse-docker-proxy:2375"
 
   forward_to = [loki.write.to_loki.receiver]
 }

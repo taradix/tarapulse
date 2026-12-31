@@ -36,16 +36,18 @@ services:
   alloy:
     image: grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
     depends_on:
+      docker-proxy:
+        condition: service_started
       loki:
         condition: service_started
     volumes:
       - ./alloy/config.river:/etc/alloy/config.river:ro
-      - /var/run/docker.sock:/var/run/docker.sock:ro
       - alloy-data:/var/lib/alloy/data
     networks:
       default:
         aliases:
           - tarapulse-alloy
+      docker-proxy:
     command: [ "run", "/etc/alloy/config.river", "--storage.path=/var/lib/alloy/data" ]
     restart: always
 
@@ -86,6 +88,23 @@ services:
         aliases:
           - tarapulse-blackbox-exporter
     restart: always
+
+  docker-proxy:
+    image: lscr.io/linuxserver/socket-proxy:3.4.11@sha256:82cd81286ce9b7378d33ed21163fab119dbd36682d165a9e6eff4355ab5fde59
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    environment:
+      ALLOW_LOGS: 1
+      CONTAINERS: 1
+      NETWORKS: 1
+    networks:
+      docker-proxy:
+        aliases:
+          - tarapulse-docker-proxy
+    restart: always
+    read_only: true
+    tmpfs:
+      - /run
 
   frontend:
     image: ghcr.io/taradix/tarapulse-frontend:${IMAGE_TAG:-dev}
@@ -252,6 +271,8 @@ services:
 networks:
   default:
     driver: bridge
+  docker-proxy:
+    internal: true
   taraprobe:
 
 volumes:

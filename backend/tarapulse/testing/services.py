@@ -46,6 +46,30 @@ def alertmanager_service(compose_server):
         yield service
 
 
+@pytest.fixture(scope="session")
+def docker_proxy_service(compose_server):
+    """Docker socket proxy service fixture."""
+    server = compose_server("Loading success")
+    with server.run("docker-proxy") as service:
+        yield service
+
+
+@pytest.fixture(scope="session")
+def loki_service(compose_server):
+    """Loki service fixture."""
+    server = compose_server("Loki started")
+    with server.run("loki") as service:
+        yield service
+
+
+@pytest.fixture(scope="session")
+def alloy_service(compose_server, docker_proxy_service, loki_service):
+    """Alloy service fixture, reading the containers through the docker-proxy service."""
+    server = compose_server("now listening for http traffic")
+    with server.run("alloy") as service:
+        yield service
+
+
 @pytest.fixture
 def nginx_client(nginx_service):
     """Client to the nginx service fixture, over the self-signed dev cert."""
