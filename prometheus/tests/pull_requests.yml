@@ -1,0 +1,61 @@
+rule_files:
+  - ../rules/pull_requests.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: A pull request open for over a day fires
+    interval: 1m
+    input_series:
+      # Created at -1439m and -1m, so a day old at 1m and a minute old at 1441m.
+      - series: 'github_pull_request_created_timestamp_seconds{repository="org/repo", number="7", title="Upgrade Grafana"}'
+        values: '-86340x5'
+      - series: 'github_pull_request_created_timestamp_seconds{repository="org/repo", number="8", title="New"}'
+        values: '-60x5'
+      - series: 'github_security_source_up{source="pull_requests"}'
+        values: '1x5'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: PullRequestOpen
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: PullRequestOpen
+        exp_alerts:
+          - exp_labels:
+              severity: review
+              repository: org/repo
+              number: "7"
+            exp_annotations:
+              summary: "org/repo#7: Upgrade Grafana"
+              description: https://github.com/org/repo/pull/7
+
+  - name: A closed pull request resolves
+    interval: 1m
+    input_series:
+      - series: 'github_pull_request_created_timestamp_seconds{repository="org/repo", number="7", title="T"}'
+        values: '-86400 -86400 stale'
+      - series: 'github_security_source_up{source="pull_requests"}'
+        values: '1x5'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: PullRequestOpen
+        exp_alerts:
+          - exp_labels: {severity: review, repository: org/repo, number: "7"}
+            exp_annotations: {summary: "org/repo#7: T", description: https://github.com/org/repo/pull/7}
+      - eval_time: 3m
+        alertname: PullRequestOpen
+        exp_alerts: []
+
+  - name: A firing alert holds while the source is down
+    interval: 1m
+    input_series:
+      - series: 'github_pull_request_created_timestamp_seconds{repository="org/repo", number="7", title="T"}'
+        values: '-86400 -86400 stale'
+      - series: 'github_security_source_up{source="pull_requests"}'
+        values: '1 1 0 0 0'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: PullRequestOpen
+        exp_alerts:
+          - exp_labels: {severity: review, repository: org/repo, number: "7"}
+            exp_annotations: {summary: "org/repo#7", description: https://github.com/org/repo/pull/7}

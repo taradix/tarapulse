@@ -1,0 +1,18 @@
+groups:
+- name: pull_requests
+  rules:
+  # Identified by repository and number only, so a new title updates the
+  # message instead of firing anew. Alerts hold while the source is down or
+  # unscraped, so an outage never reads as merged.
+  - alert: PullRequestOpen
+    expr: |
+      max by (repository, number) (time() - github_pull_request_created_timestamp_seconds > 86400)
+      or (
+        max by (repository, number) (ALERTS{alertname="PullRequestOpen", alertstate="firing"})
+        unless on () (github_security_source_up{source="pull_requests"} == 1)
+      )
+    labels:
+      severity: review
+    annotations:
+      summary: '{{ $labels.repository }}#{{ $labels.number }}{{ with printf `github_pull_request_created_timestamp_seconds{repository=%q,number=%q}` $labels.repository $labels.number | query }}{{ with first . }}: {{ .Labels.title }}{{ end }}{{ end }}'
+      description: 'https://github.com/{{ $labels.repository }}/pull/{{ $labels.number }}'
