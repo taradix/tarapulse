@@ -4,7 +4,7 @@ providers:
   - name: 'Applications'
     folder: 'Applications'
     type: file
-    disableDeletion: true
+    disableDeletion: false
     editable: false
     updateIntervalSeconds: 30
     options:
