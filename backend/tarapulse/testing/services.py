@@ -16,6 +16,7 @@ def compose_env(compose_project_name):
         "TELEGRAM_BOT_TOKEN": "test",
         "TELEGRAM_PAGE_CHAT_ID": "1",
         "TELEGRAM_SECURITY_CHAT_ID": "3",
+        "TELEGRAM_REVIEW_CHAT_ID": "4",
         "TELEGRAM_WARN_CHAT_ID": "2",
         "PROBE_PASSWORD": "test",
     }

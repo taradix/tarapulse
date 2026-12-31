@@ -16,6 +16,9 @@ route:
       receiver: "security"
       group_by: ["alertname", "repository"]
       repeat_interval: 168h
+    - matchers: [severity=review]
+      receiver: "review"
+      group_by: ["alertname"]
 
 receivers:
   - name: "null"
@@ -37,6 +40,19 @@ receivers:
           {{- end }}{{ end }}
           {{- if gt (len .Alerts.Firing) 10 }}
           … <a href="https://github.com/{{ $repository }}/security">all of them</a>
+          {{- end }}
+  - name: "review"
+    telegram_configs:
+      - bot_token_file: /run/secrets/telegram_bot_token
+        chat_id_file: /run/secrets/telegram_review_chat_id
+        send_resolved: true
+        message: |-
+          {{ if .Alerts.Firing }}🟡{{ else }}✅{{ end }} <b>Pull requests open for over a day</b>: {{ len .Alerts.Firing }}{{ with .Alerts.Resolved }}, {{ len . }} closed{{ end }}
+          {{- range $i, $alert := .Alerts.Firing }}{{ if lt $i 20 }}
+          • <a href="{{ $alert.Annotations.description }}">{{ reReplaceAll "^(.{117}).{4,}$" "${1}..." $alert.Annotations.summary | html }}</a>
+          {{- end }}{{ end }}
+          {{- if gt (len .Alerts.Firing) 20 }}
+          … <a href="https://github.com/pulls">all of them</a>
           {{- end }}
   - name: "warn"
     telegram_configs:

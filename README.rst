@@ -13,6 +13,8 @@ Projects evaluate their own alerts, which it re-fires, as decided in
 Its `GitHub exporter`_ polls the organization's open security alerts and the
 code scanning uploads of each repository's security scan. High and critical
 alerts, exposed secrets, and missing or stale scans go to the security chat.
+It also polls the open pull requests: those open for over a day go to the
+review chat.
 
 Setup
 -----
@@ -40,11 +42,12 @@ GitHub exporter
 
 Setup:
 
-1. Create a Telegram chat for security alerts, add the bot, and set
-   ``TELEGRAM_SECURITY_CHAT_ID`` in ``.env``.
+1. Create Telegram chats for security alerts and pull requests to review,
+   add the bot, and set ``TELEGRAM_SECURITY_CHAT_ID`` and
+   ``TELEGRAM_REVIEW_CHAT_ID`` in ``.env``.
 2. Create a GitHub App owned by the organization, with no webhook and
    read-only repository permissions on code scanning alerts, Dependabot
-   alerts, metadata and secret scanning alerts. Install it on all
+   alerts, metadata, pull requests and secret scanning alerts. Install it on all
    repositories and generate a private key.
 3. Set ``GITHUB_ORG``, ``GITHUB_APP_ID`` and ``GITHUB_APP_PRIVATE_KEY`` in
    ``.env``, and ``GITHUB_SECURITY_EXCLUDED`` for the repositories that won't
@@ -63,8 +66,9 @@ Setup:
    installation, so compare with the organization's own list when it has
    private ones.
 
-Each poll collects four sources on their own: the code scanning, Dependabot
-and secret scanning alerts, and the code scanning analyses. A source that fails keeps
+Each poll collects five sources on their own: the code scanning, Dependabot
+and secret scanning alerts, the code scanning analyses, and the pull requests
+of the installed, unarchived repositories. A source that fails keeps
 its last results, ``github_security_source_up`` turns 0, and ``GitHubSourceDown``
 warns after an hour. Meanwhile, its firing alerts hold, so a failure never
 reads as a resolution. They hold through failed scrapes too, and a down
@@ -93,6 +97,11 @@ alerts, repeated weekly while they fire, and another as they resolve. Alerts are
 repository, kind and number, so a new title or severity updates the next
 message rather than sending another, while an alert raised to high or
 critical fires.
+
+The review chat gets one message listing every pull request open for over a
+day, whether its checks failed or it waits for a review, like a major
+upgrade Renovate won't automerge. It repeats every 12 hours while any stays
+open, and another message follows as they're merged or closed.
 
 To roll back, revert the change and deploy. The exporter's settings in
 ``.env`` are then unused.

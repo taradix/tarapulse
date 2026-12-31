@@ -16,6 +16,7 @@ services:
       - telegram_bot_token
       - telegram_page_chat_id
       - telegram_security_chat_id
+      - telegram_review_chat_id
       - telegram_warn_chat_id
     networks:
       default:
@@ -272,5 +273,7 @@ secrets:
     environment: TELEGRAM_PAGE_CHAT_ID
   telegram_security_chat_id:
     environment: TELEGRAM_SECURITY_CHAT_ID
+  telegram_review_chat_id:
+    environment: TELEGRAM_REVIEW_CHAT_ID
   telegram_warn_chat_id:
     environment: TELEGRAM_WARN_CHAT_ID

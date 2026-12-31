@@ -1,10 +1,11 @@
-"""Exports a GitHub organization's open security alerts and code scanning uploads to Prometheus.
+"""Exports a GitHub organization's open security alerts, code scanning uploads and pull requests to Prometheus.
 
 Polls GitHub as a GitHub App installed on the organization, with read access
-to code scanning, Dependabot and secret scanning alerts and metadata.
-Prometheus scrapes the last poll, so scrapes never reach GitHub.
+to code scanning, Dependabot and secret scanning alerts, pull requests and
+metadata. Prometheus scrapes the last poll, so scrapes never reach GitHub.
 
-Each source, the three kinds of alerts and the code scanning analyses, is
+Each source, the three kinds of alerts, the code scanning analyses and the
+pull requests, is
 collected on its own. A source that fails keeps its last good results and
 reports itself down, so a failure never reads as resolved findings; the alert
 rules hold their alerts while a source is down.
@@ -39,6 +40,7 @@ LEVEL_SEVERITIES = {"error": "high", "warning": "medium", "note": "low"}
 POLL_ERRORS = (httpx.HTTPError, KeyError, TypeError, ValueError, jwt.PyJWTError)
 
 ANALYSES = "code_scanning_analyses"
+PULL_REQUESTS = "pull_requests"
 
 # How far back a repository's uploads count, so a category without one for
 # this long, like the scan of a removed image, no longer holds it stale.
@@ -76,6 +78,15 @@ class Scan:
     last_success: float | None = None
 
 
+@define(frozen=True)
+class PullRequest:
+
+    repository: str
+    number: str
+    title: str
+    created: float
+
+
 @define
 class State:
     """The last good results of each source, and whether its last collection succeeded."""
@@ -83,6 +94,7 @@ class State:
     alerts: dict[str, list[Alert]] = field(factory=dict)
     expected: list[str] = field(factory=list)
     scans: dict[str, Scan] = field(factory=dict)
+    pull_requests: list[PullRequest] = field(factory=list)
     up: dict[str, bool] = field(factory=dict)
     last_success: dict[str, float] = field(factory=dict)
 
@@ -140,7 +152,7 @@ ALERT_SOURCES: dict[str, tuple[str, dict[str, str], Callable[[dict[str, Any]], A
     "secret_scanning": ("secret-scanning/alerts", {"hide_secret": "true"}, secret_scanning_alert),
 }
 
-SOURCES = [*ALERT_SOURCES, ANALYSES]
+SOURCES = [*ALERT_SOURCES, ANALYSES, PULL_REQUESTS]
 
 
 @define
@@ -265,9 +277,31 @@ def poll_scans(github: GitHubApp, state: State, excluded: set[str]) -> None:
         state.up[ANALYSES] = False
 
 
+def poll_pull_requests(github: GitHubApp, state: State) -> None:
+    """The open pull requests of the installation's unarchived repositories.
+
+    Lists each repository, rather than searching, so a missing permission
+    fails the source instead of leaving out its pull requests.
+    """
+    try:
+        repos = github.get_all("/installation/repositories", key="repositories")
+        pull_requests = [
+            PullRequest(r["full_name"], str(p["number"]), p["title"], timestamp(p["created_at"]))
+            for r in repos if not r["archived"]
+            for p in github.get_all(f"/repos/{r['full_name']}/pulls", {"state": "open"})
+        ]
+    except POLL_ERRORS as e:
+        logger.warning("Failed to collect the pull requests, keeping the last ones: %(error)s", {"error": describe(e)})
+        state.up[PULL_REQUESTS] = False
+        return
+    state.pull_requests = pull_requests
+    state.succeeded(PULL_REQUESTS)
+
+
 def poll(github: GitHubApp, state: State, excluded: set[str]) -> None:
     poll_alerts(github, state)
     poll_scans(github, state, excluded)
+    poll_pull_requests(github, state)
 
 
 class SecurityCollector(Collector):
@@ -329,6 +363,14 @@ class SecurityCollector(Collector):
         yield status
         yield scan_success
 
+        pull_requests = GaugeMetricFamily(
+            "github_pull_request_created_timestamp_seconds", "When the open pull request was created.",
+            labels=["repository", "number", "title"],
+        )
+        for p in list(state.pull_requests):
+            pull_requests.add_metric([p.repository, p.number, p.title], p.created)
+        yield pull_requests
+
 
 def report(state: State) -> tuple[list[str], bool]:
     """Lines describing what a poll collected, without titles or secrets, and whether it's complete.
@@ -340,6 +382,7 @@ def report(state: State) -> tuple[list[str], bool]:
     lines = [
         f"{source}: {'up' if state.up.get(source) else 'DOWN'}"
         + (f", {len(state.alerts.get(source, []))} open alerts" if source in ALERT_SOURCES else "")
+        + (f", {len(state.pull_requests)} open pull requests" if source == PULL_REQUESTS else "")
         for source in SOURCES
     ]
     lines += [f"{s.repository}: {s.status}" for s in sorted(state.scans.values(), key=lambda s: s.repository)]

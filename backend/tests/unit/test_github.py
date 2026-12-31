@@ -19,6 +19,7 @@ from prometheus_client import CollectorRegistry, generate_latest
 
 from tarapulse.github import (
     Alert,
+    PullRequest,
     Scan,
     SecurityCollector,
     State,
@@ -31,6 +32,7 @@ from tarapulse.testing.github import FakeGitHub, private_key
 
 REPOSITORY = {"full_name": "org/repo"}
 ANALYSES_URL = "GET /repos/org/repo/code-scanning/analyses"
+PULLS_URL = "GET /repos/org/repo/pulls"
 
 
 def code_scanning(rule, number=1):
@@ -56,6 +58,7 @@ def routes(**overrides):
         "GET /orgs/org/secret-scanning/alerts": httpx.Response(200, json=[]),
         "GET /orgs/org/repos": httpx.Response(200, json=[]),
         "GET /installation/repositories": httpx.Response(200, json={"repositories": []}),
+        PULLS_URL: httpx.Response(200, json=[]),
         **overrides,
     }
 
@@ -321,6 +324,34 @@ def test_poll_repository_listing_failure_keeps_last_scans():
     assert_that(state.up, has_entries(code_scanning_analyses=False))
 
 
+def test_poll_pull_requests():
+    """Polling should list the open pull requests of the unarchived installed repositories."""
+    created_at, created = days_ago(2)
+    github = FakeGitHub(routes(**{
+        "GET /installation/repositories": httpx.Response(200, json={"repositories": [repo(), repo("old", archived=True)]}),
+        PULLS_URL: httpx.Response(200, json=[{"number": 7, "title": "Upgrade Grafana", "created_at": created_at}]),
+    }))
+
+    state = polled(github)
+
+    assert_that(state.pull_requests, contains_exactly(PullRequest("org/repo", "7", "Upgrade Grafana", created)))
+    assert_that(state.up, has_entries(pull_requests=True))
+    [request] = [r for r in github.requests if r.url.path == "/repos/org/repo/pulls"]
+    assert_that(dict(request.url.params), has_entries(state="open"))
+
+
+def test_poll_pull_requests_failure_keeps_last_ones():
+    """Pull requests that fail to load, like without the permission, should keep the last ones, while the source is down."""
+    installed = {"GET /installation/repositories": httpx.Response(200, json={"repositories": [repo()]})}
+    opened = httpx.Response(200, json=[{"number": 7, "title": "T", "created_at": days_ago(2)[0]}])
+    state = polled(FakeGitHub(routes(**installed, **{PULLS_URL: opened})))
+
+    polled(FakeGitHub(routes(**installed, **{PULLS_URL: httpx.Response(403)})), state)
+
+    assert_that([p.number for p in state.pull_requests], contains_exactly("7"))
+    assert_that(state.up, has_entries(pull_requests=False))
+
+
 def test_token_reused():
     """The app should request one installation token while it's valid."""
     github = FakeGitHub(routes())
@@ -340,7 +371,7 @@ def test_token_failure():
 
     state = polled(github)
 
-    assert_that(state.up, equal_to(dict.fromkeys(["code_scanning", "dependabot", "secret_scanning", "code_scanning_analyses"], False)))
+    assert_that(state.up, equal_to(dict.fromkeys(["code_scanning", "dependabot", "secret_scanning", "code_scanning_analyses", "pull_requests"], False)))
 
 
 def test_app_jwt():
@@ -365,6 +396,7 @@ def test_collector_exports_state():
         alerts={"dependabot": [Alert("org/repo", "dependabot", "2", "critical", "RCE", "https://github.com/org/repo/security/dependabot/2")]},
         expected=["org/repo"],
         scans={"org/repo": Scan("org/repo", "uploaded", 1798441800.0)},
+        pull_requests=[PullRequest("org/repo", "7", "Upgrade Grafana", 1798441700.0)],
         up={"dependabot": True},
         last_success={"dependabot": 1798441900.0},
     )
@@ -380,6 +412,7 @@ def test_collector_exports_state():
         'github_security_scan_expected{repository="org/repo"} 1.0',
         'github_security_scan_status{repository="org/repo",status="uploaded"} 1.0',
         'github_security_scan_last_success_timestamp_seconds{repository="org/repo"} 1.7984418e+09',
+        'github_pull_request_created_timestamp_seconds{number="7",repository="org/repo",title="Upgrade Grafana"} 1.7984417e+09',
     ]:
         assert_that(metrics, contains_string(line))
 
@@ -396,7 +429,8 @@ def test_report():
     state = State(
         alerts={"dependabot": [Alert("org/repo", "dependabot", "2", "critical", "RCE", "u")]},
         scans={"org/repo": Scan("org/repo", "missing")},
-        up={"code_scanning": True, "dependabot": True, "secret_scanning": True, "code_scanning_analyses": False},
+        pull_requests=[PullRequest("org/repo", "7", "T", 0.0)],
+        up={"code_scanning": True, "dependabot": True, "secret_scanning": True, "code_scanning_analyses": False, "pull_requests": True},
     )
 
     lines, ok = report(state)
@@ -406,6 +440,7 @@ def test_report():
         "dependabot: up, 1 open alerts",
         "secret_scanning: up, 0 open alerts",
         "code_scanning_analyses: DOWN",
+        "pull_requests: up, 1 open pull requests",
         "org/repo: missing",
     ))
     assert_that(ok, equal_to(False))
