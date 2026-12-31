@@ -47,12 +47,13 @@ receivers:
         chat_id_file: /run/secrets/telegram_review_chat_id
         send_resolved: true
         message: |-
-          {{ if .Alerts.Firing }}🟡{{ else }}✅{{ end }} <b>Pull requests open for over a day</b>: {{ len .Alerts.Firing }}{{ with .Alerts.Resolved }}, {{ len . }} closed{{ end }}
+          {{- $pulls := eq .GroupLabels.alertname "PullRequestOpen" -}}
+          {{ if .Alerts.Firing }}🟡{{ else }}✅{{ end }} <b>{{ if $pulls }}Pull requests open for over a day{{ else }}Workflows failing on the default branch{{ end }}</b>: {{ len .Alerts.Firing }}{{ with .Alerts.Resolved }}, {{ len . }} {{ if $pulls }}closed{{ else }}fixed{{ end }}{{ end }}
           {{- range $i, $alert := .Alerts.Firing }}{{ if lt $i 20 }}
           • <a href="{{ $alert.Annotations.description }}">{{ reReplaceAll "^(.{117}).{4,}$" "${1}..." $alert.Annotations.summary | html }}</a>
           {{- end }}{{ end }}
           {{- if gt (len .Alerts.Firing) 20 }}
-          … <a href="https://github.com/pulls">all of them</a>
+          … {{ if $pulls }}<a href="https://github.com/pulls">all of them</a>{{ else }}and {{ len (slice .Alerts.Firing 20) }} more{{ end }}
           {{- end }}
   - name: "warn"
     telegram_configs:

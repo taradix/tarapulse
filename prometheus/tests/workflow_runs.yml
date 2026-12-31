@@ -1,0 +1,48 @@
+rule_files:
+  - ../rules/workflow_runs.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: A failed workflow fires after an hour
+    interval: 1m
+    input_series:
+      - series: 'github_workflow_run_failed{repository="org/repo", workflow="test", url="https://github.com/org/repo/actions/runs/1"}'
+        values: '1x70'
+      - series: 'github_security_source_up{source="workflow_runs"}'
+        values: '1x70'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: WorkflowFailing
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: WorkflowFailing
+        exp_alerts:
+          - exp_labels: {severity: review, repository: org/repo, workflow: test}
+            exp_annotations: {summary: "org/repo: test", description: https://github.com/org/repo/actions/runs/1}
+
+  - name: A fixed workflow resolves
+    interval: 1m
+    input_series:
+      - series: 'github_workflow_run_failed{repository="org/repo", workflow="test", url="u"}'
+        values: '1x60 stale'
+      - series: 'github_security_source_up{source="workflow_runs"}'
+        values: '1x70'
+    alert_rule_test:
+      - eval_time: 62m
+        alertname: WorkflowFailing
+        exp_alerts: []
+
+  - name: A firing alert holds while the source is down
+    interval: 1m
+    input_series:
+      - series: 'github_workflow_run_failed{repository="org/repo", workflow="test", url="u"}'
+        values: '1x60 stale'
+      - series: 'github_security_source_up{source="workflow_runs"}'
+        values: '1x60 0x10'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: WorkflowFailing
+        exp_alerts:
+          - exp_labels: {severity: review, repository: org/repo, workflow: test}
+            exp_annotations: {summary: "org/repo: test", description: https://github.com/org/repo/actions}

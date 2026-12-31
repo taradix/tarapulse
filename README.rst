@@ -13,8 +13,9 @@ Projects evaluate their own alerts, which it re-fires, as decided in
 Its `GitHub exporter`_ polls the organization's open security alerts and the
 code scanning uploads of each repository's security scan. High and critical
 alerts, exposed secrets, and missing or stale scans go to the security chat.
-It also polls the open pull requests: those open for over a day go to the
-review chat.
+It also polls the open pull requests and the workflow runs: pull requests
+open for over a day, and workflows whose last run on the default branch
+failed, go to the review chat.
 
 Setup
 -----
@@ -46,8 +47,8 @@ Setup:
    add the bot, and set ``TELEGRAM_SECURITY_CHAT_ID`` and
    ``TELEGRAM_REVIEW_CHAT_ID`` in ``.env``.
 2. Create a GitHub App owned by the organization, with no webhook and
-   read-only repository permissions on code scanning alerts, Dependabot
-   alerts, metadata, pull requests and secret scanning alerts. Install it on all
+   read-only repository permissions on actions, code scanning alerts,
+   Dependabot alerts, metadata, pull requests and secret scanning alerts. Install it on all
    repositories and generate a private key.
 3. Set ``GITHUB_ORG``, ``GITHUB_APP_ID`` and ``GITHUB_APP_PRIVATE_KEY`` in
    ``.env``, and ``GITHUB_SECURITY_EXCLUDED`` for the repositories that won't
@@ -66,9 +67,9 @@ Setup:
    installation, so compare with the organization's own list when it has
    private ones.
 
-Each poll collects five sources on their own: the code scanning, Dependabot
+Each poll collects six sources on their own: the code scanning, Dependabot
 and secret scanning alerts, the code scanning analyses, and the pull requests
-of the installed, unarchived repositories. A source that fails keeps
+and workflow runs of the installed, unarchived repositories. A source that fails keeps
 its last results, ``github_security_source_up`` turns 0, and ``GitHubSourceDown``
 warns after an hour. Meanwhile, its firing alerts hold, so a failure never
 reads as a resolution. They hold through failed scrapes too, and a down
@@ -102,6 +103,12 @@ The review chat gets one message listing every pull request open for over a
 day, whether its checks failed or it waits for a review, like a major
 upgrade Renovate won't automerge. It repeats every 12 hours while any stays
 open, and another message follows as they're merged or closed.
+
+It gets another message listing every workflow whose last run on the default
+branch failed for over an hour, like ``scan-images`` gating ``promote``,
+since nothing deploys until it's fixed. Pull requests' runs are left out, and
+a cancelled or skipped run leaves the workflow at its previous run. It
+repeats every 12 hours, and another message follows as they pass again.
 
 To roll back, revert the change and deploy. The exporter's settings in
 ``.env`` are then unused.
