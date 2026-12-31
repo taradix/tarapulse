@@ -141,7 +141,7 @@ tests:
   - name: A scrape over 5s for 10m
     interval: 30s
     input_series:
-      - series: 'scrape_duration_seconds{job="cadvisor", instance="taraprobe-cadvisor:8080"}'
+      - series: 'scrape_duration_seconds{job="node", instance="taraprobe-node-exporter:9100"}'
         values: '6x40'
     alert_rule_test:
       - eval_time: 16m
@@ -149,8 +149,8 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warn
-              job: cadvisor
-              instance: taraprobe-cadvisor:8080
+              job: node
+              instance: taraprobe-node-exporter:9100
             exp_annotations:
               summary: High scrape duration
-              description: A target scrape took >5s for 10m. Check scrape_interval and heavy exporters (often cAdvisor).
+              description: A target scrape took >5s for 10m. Check scrape_interval and heavy exporters.
