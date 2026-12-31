@@ -8,13 +8,15 @@ include:
 
 services:
   alertmanager:
-    image: prom/alertmanager:v0.35.1
+    image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
     volumes:
       - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
       - alertmanager-data:/alertmanager
     secrets:
       - telegram_bot_token
-      - telegram_chat_id
+      - telegram_page_chat_id
+      - telegram_security_chat_id
+      - telegram_warn_chat_id
     networks:
       default:
         aliases:
@@ -22,10 +24,16 @@ services:
     command:
       - --config.file=/etc/alertmanager/alertmanager.yml
       - --storage.path=/alertmanager
+      - --data.retention=192h
     restart: always
+    healthcheck:
+      test: [ "CMD", "wget", "--spider", "-q", "http://127.0.0.1:9093/-/healthy" ]
+      start_period: 10s
+      interval: 10s
+      timeout: 5s
 
   alloy:
-    image: grafana/alloy:v1.23.0
+    image: grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
     depends_on:
       loki:
         condition: service_started
@@ -69,7 +77,7 @@ services:
           target: /app/tarapulse
 
   blackbox-exporter:
-    image: prom/blackbox-exporter:v0.30.0
+    image: prom/blackbox-exporter:v0.30.0@sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
     volumes:
       - ./blackbox_exporter:/etc/blackbox_exporter:ro
     networks:
@@ -86,10 +94,31 @@ services:
         aliases:
           - tarapulse-frontend
     restart: always
+    healthcheck:
+      test: [ "CMD", "wget", "--spider", "-q", "http://127.0.0.1/" ]
+      start_period: 10s
+      interval: 10s
+      timeout: 5s
+
+  github-exporter:
+    image: ghcr.io/taradix/tarapulse-backend:${IMAGE_TAG:-dev}
+    build: backend
+    secrets:
+      - github_app_private_key
+    environment:
+      - GITHUB_APP_ID=${GITHUB_APP_ID:-}
+      - GITHUB_APP_PRIVATE_KEY_FILE=/run/secrets/github_app_private_key
+      - GITHUB_ORG=${GITHUB_ORG:-}
+      - GITHUB_SECURITY_EXCLUDED=${GITHUB_SECURITY_EXCLUDED:-}
+    networks:
+      default:
+        aliases:
+          - tarapulse-github-exporter
+    command: [ "python", "-m", "tarapulse.github" ]
+    restart: always
 
   grafana:
-    image: grafana/grafana:13.4.1
-    entrypoint: ['sh', '-c', ': "$${GF_SECURITY_ADMIN_PASSWORD:?}"; exec /run.sh']
+    image: grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
     depends_on:
       prometheus:
         condition: service_started
@@ -112,10 +141,16 @@ services:
       default:
         aliases:
           - tarapulse-grafana
+    entrypoint: [ 'sh', '-c', ': "$${GF_SECURITY_ADMIN_PASSWORD:?}"; exec /run.sh' ]
     restart: always
+    healthcheck:
+      test: [ "CMD", "wget", "--spider", "-q", "http://127.0.0.1:3000/api/health" ]
+      start_period: 10s
+      interval: 10s
+      timeout: 5s
 
   loki:
-    image: grafana/loki:3.7.11
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
     volumes:
       - loki-data:/loki
     networks:
@@ -131,7 +166,7 @@ services:
     restart: always
 
   nginx:
-    image: nginx:1.31.11-alpine
+    image: nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
     depends_on:
       api:
         condition: service_healthy
@@ -154,9 +189,14 @@ services:
         aliases:
           - tarapulse-nginx
     restart: always
+    healthcheck:
+      test: [ "CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080/nginx_status" ]
+      start_period: 10s
+      interval: 10s
+      timeout: 5s
 
   nginx-exporter:
-    image: nginx/nginx-prometheus-exporter:1.5.4
+    image: nginx/nginx-prometheus-exporter:1.5.5@sha256:11200f6b6b38eafa02976ef5b9685ed55e295c4352aa023e404614d37ffb6f90
     depends_on:
       nginx:
         condition: service_started
@@ -169,7 +209,7 @@ services:
     restart: always
 
   prometheus:
-    image: prom/prometheus:v3.17.0
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     volumes:
       - ./prometheus:/etc/prometheus:ro
       - prometheus-data:/prometheus
@@ -189,7 +229,7 @@ services:
     restart: always
 
   tempo:
-    image: grafana/tempo:3.1.2
+    image: grafana/tempo:3.1.2@sha256:9864b014568ad47fb5e8aab0a7b177c93fd4c0de73d80b2d7375a17cf0b0a731
     depends_on:
       loki:
         condition: service_started
@@ -222,9 +262,15 @@ volumes:
   tempo-data:
 
 secrets:
+  github_app_private_key:
+    environment: GITHUB_APP_PRIVATE_KEY
   probe_password:
     environment: PROBE_PASSWORD
   telegram_bot_token:
     environment: TELEGRAM_BOT_TOKEN
-  telegram_chat_id:
-    environment: TELEGRAM_CHAT_ID
+  telegram_page_chat_id:
+    environment: TELEGRAM_PAGE_CHAT_ID
+  telegram_security_chat_id:
+    environment: TELEGRAM_SECURITY_CHAT_ID
+  telegram_warn_chat_id:
+    environment: TELEGRAM_WARN_CHAT_ID

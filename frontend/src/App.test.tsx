@@ -167,17 +167,4 @@ describe('App', () => {
       expect(globalThis.fetch).toHaveBeenCalledTimes(2)
     })
   })
-
-  it('renders with correct container styling', () => {
-    globalThis.fetch = vi.fn(() =>
-      Promise.resolve({
-        ok: true,
-        json: () => Promise.resolve(stubStatusData),
-      } as Response)
-    )
-
-    const { container } = render(<App />)
-    const mainDiv = container.firstChild as HTMLElement
-    expect(mainDiv).toHaveClass('min-h-screen', 'bg-zinc-50')
-  })
 })

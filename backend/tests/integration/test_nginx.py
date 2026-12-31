@@ -57,6 +57,7 @@ def test_nginx_watchdog_is_read_only(alertmanager_service, nginx_client):
 
 def test_nginx_takes_proxy_protocol_on_8443(nginx_service):
     context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
     with socket.create_connection((nginx_service.ip, 8443), timeout=5) as sock:

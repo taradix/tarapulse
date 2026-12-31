@@ -6,15 +6,41 @@ route:
   group_wait: 30s
   group_interval: 5m
   repeat_interval: 12h
-  receiver: "default"
+  receiver: "page"
   routes:
     - matchers: [alertname=Watchdog]
       receiver: "null"
+    - matchers: [severity=warn]
+      receiver: "warn"
+    - matchers: [severity=security]
+      receiver: "security"
+      group_by: ["alertname", "repository"]
+      repeat_interval: 168h
 
 receivers:
   - name: "null"
-  - name: "default"
+  - name: "page"
     telegram_configs:
       - bot_token_file: /run/secrets/telegram_bot_token
-        chat_id_file: /run/secrets/telegram_chat_id
+        chat_id_file: /run/secrets/telegram_page_chat_id
         send_resolved: true
+  - name: "security"
+    telegram_configs:
+      - bot_token_file: /run/secrets/telegram_bot_token
+        chat_id_file: /run/secrets/telegram_security_chat_id
+        send_resolved: true
+        message: |-
+          {{- $repository := .GroupLabels.repository -}}
+          {{ if .Alerts.Firing }}🔴{{ else }}✅{{ end }} <b>{{ .GroupLabels.alertname }}</b> {{ $repository }}: {{ len .Alerts.Firing }} firing{{ with .Alerts.Resolved }}, {{ len . }} resolved{{ end }}
+          {{- range $i, $alert := .Alerts.Firing }}{{ if lt $i 10 }}
+          • {{ $summary := reReplaceAll "^(.{117}).{4,}$" "${1}..." $alert.Annotations.summary }}{{ if match "^https://" $alert.Annotations.description }}<a href="{{ $alert.Annotations.description }}">{{ $summary }}</a>{{ else }}{{ $summary }}{{ end }}
+          {{- end }}{{ end }}
+          {{- if gt (len .Alerts.Firing) 10 }}
+          … <a href="https://github.com/{{ $repository }}/security">all of them</a>
+          {{- end }}
+  - name: "warn"
+    telegram_configs:
+      - bot_token_file: /run/secrets/telegram_bot_token
+        chat_id_file: /run/secrets/telegram_warn_chat_id
+        send_resolved: true
+        disable_notifications: true

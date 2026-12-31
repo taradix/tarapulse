@@ -13,6 +13,10 @@ scrape_configs:
     static_configs:
       - targets: ['tarapulse-api:80']
 
+  - job_name: 'github'
+    static_configs:
+      - targets: ['tarapulse-github-exporter:80']
+
   - job_name: 'blackbox-http'
     metrics_path: /probe
     params:

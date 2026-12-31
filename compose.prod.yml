@@ -1,8 +1,5 @@
 # Production overrides of compose.yml: the project, its fixed network, Grafana
-# sign-in through taramid and the probe's network. The server's .env
-# enables them for every docker compose command, make deploy included:
-#
-#   COMPOSE_FILE=compose.yml:compose.prod.yml
+# sign-in through taramid and the probe's network.
 name: tarapulse
 
 services:
