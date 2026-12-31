@@ -303,17 +303,17 @@
       "pluginVersion": "12.4.0",
       "targets": [
         {
-          "expr": "sum(rate(container_network_receive_bytes_total[5m]) * 8) by (name)",
-          "legendFormat": "{{name}} RX",
+          "expr": "sum(rate(node_network_receive_bytes_total{device!~\"lo|veth.*|br-.*|docker.*\"}[5m]) * 8) by (host)",
+          "legendFormat": "{{host}} RX",
           "refId": "A"
         },
         {
-          "expr": "sum(rate(container_network_transmit_bytes_total[5m]) * 8) by (name)",
-          "legendFormat": "{{name}} TX",
+          "expr": "sum(rate(node_network_transmit_bytes_total{device!~\"lo|veth.*|br-.*|docker.*\"}[5m]) * 8) by (host)",
+          "legendFormat": "{{host}} TX",
           "refId": "B"
         }
       ],
-      "title": "Container Network Traffic",
+      "title": "Host Network Traffic",
       "type": "timeseries"
     },
     {

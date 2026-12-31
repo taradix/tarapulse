@@ -72,4 +72,4 @@ groups:
       severity: warn
     annotations:
       summary: "High scrape duration"
-      description: "A target scrape took >5s for 10m. Check scrape_interval and heavy exporters (often cAdvisor)."
+      description: "A target scrape took >5s for 10m. Check scrape_interval and heavy exporters."
