@@ -20,21 +20,9 @@ groups:
       summary: '{{ with printf `github_security_alert_info{repository=%q,kind=%q,number=%q}` $labels.repository $labels.kind $labels.number | query }}{{ with first . }}[{{ .Labels.github_severity | toUpper }}] {{ .Labels.repository }}: {{ .Labels.title }}{{ end }}{{ else }}{{ $labels.repository }}: {{ $labels.kind }} alert {{ $labels.number }}{{ end }}'
       description: 'https://github.com/{{ $labels.repository }}/security/{{ reReplaceAll "_" "-" $labels.kind }}/{{ $labels.number }}'
 
-  - alert: SecurityScanFailed
-    expr: |
-      max by (repository) (github_security_scan_status{status="failure"})
-      or (
-        max by (repository) (ALERTS{alertname="SecurityScanFailed", alertstate="firing"})
-        unless on () (github_security_source_up{source="workflow_runs"} == 1)
-      )
-    labels:
-      severity: security
-    annotations:
-      summary: "Security scan failed (repository={{ $labels.repository }})"
-      description: 'The last completed security-scan run of {{ $labels.repository }} failed{{ with printf `github_security_scan_status{repository=%q}` $labels.repository | query }}{{ with first . }} ({{ .Labels.conclusion }}){{ end }}{{ end }}.'
-
-  # Covers missing workflows, runs that never completed or never succeeded,
-  # and scans that stopped, a day after they're expected.
+  # Covers repositories without uploads and scans that stopped, even for a
+  # single category like an image whose scan fails, a day after they're
+  # expected.
   - alert: SecurityScanStale
     expr: |
       (
@@ -43,14 +31,14 @@ groups:
       )
       or (
         max by (repository) (ALERTS{alertname="SecurityScanStale", alertstate="firing"})
-        unless on () (github_security_source_up{source="workflow_runs"} == 1)
+        unless on () (github_security_source_up{source="code_scanning_analyses"} == 1)
       )
     for: 1d
     labels:
       severity: security
     annotations:
-      summary: "No successful security scan in 8 days (repository={{ $labels.repository }})"
-      description: 'The security scan of {{ $labels.repository }} is {{ with printf `github_security_scan_status{repository=%q}` $labels.repository | query }}{{ with first . }}{{ .Labels.status }}{{ end }}{{ else }}unknown{{ end }}.'
+      summary: "No security scan upload in 8 days (repository={{ $labels.repository }})"
+      description: 'https://github.com/{{ $labels.repository }}/security/code-scanning/tools{{ with printf `github_security_scan_status{repository=%q}` $labels.repository | query }}{{ with first . }}{{ if ne .Labels.status "uploaded" }} ({{ .Labels.status }}){{ end }}{{ end }}{{ else }} (unknown){{ end }}'
 
   - alert: GitHubSourceDown
     expr: github_security_source_up == 0

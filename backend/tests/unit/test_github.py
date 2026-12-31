@@ -1,5 +1,8 @@
 """Unit tests for the github module."""
 
+import time
+from datetime import UTC, datetime
+
 import httpx
 import jwt
 import pytest
@@ -20,7 +23,6 @@ from tarapulse.github import (
     SecurityCollector,
     State,
     code_scanning_alert,
-    conclusion_status,
     describe,
     poll,
     report,
@@ -28,7 +30,7 @@ from tarapulse.github import (
 from tarapulse.testing.github import FakeGitHub, private_key
 
 REPOSITORY = {"full_name": "org/repo"}
-RUNS_URL = "GET /repos/org/repo/actions/workflows/security-scan.yml/runs"
+ANALYSES_URL = "GET /repos/org/repo/code-scanning/analyses"
 
 
 def code_scanning(rule, number=1):
@@ -58,26 +60,28 @@ def routes(**overrides):
     }
 
 
-def run_routes(repos, runs):
-    """Routes with `repos`, all installed, and `runs`, a handler or a response of org/repo's workflow."""
+def analyses_routes(repos, analyses):
+    """Routes with `repos`, all installed, and `analyses`, a handler or a response of org/repo's analyses."""
     return routes(**{
         "GET /orgs/org/repos": httpx.Response(200, json=repos),
         "GET /installation/repositories": httpx.Response(200, json={"repositories": repos}),
-        RUNS_URL: runs,
+        ANALYSES_URL: analyses,
     })
 
 
-def runs_by_status(completed, success):
-    """Handler answering the completed and the successful runs."""
-    def handler(request):
-        runs = completed if request.url.params["status"] == "completed" else success
-        return httpx.Response(200, json={"workflow_runs": runs})
-    return handler
+def days_ago(days):
+    """GitHub timestamp of `days` ago, and its seconds since the epoch."""
+    value = datetime.fromtimestamp(int(time.time() - days * 86400), UTC).isoformat().replace("+00:00", "Z")
+    return value, datetime.fromisoformat(value).timestamp()
+
+
+def analysis(category, created_at, tool="zizmor"):
+    return {"category": category, "created_at": created_at, "tool": {"name": tool}}
 
 
 def polled(github, state=None, excluded=frozenset()):
     state = state or State()
-    poll(github.app(), state, "security-scan.yml", set(excluded))
+    poll(github.app(), state, set(excluded))
     return state
 
 
@@ -93,24 +97,6 @@ def test_code_scanning_alert_severity(rule, expected):
     alert = code_scanning_alert(code_scanning(rule))
 
     assert_that(alert.severity, equal_to(expected))
-
-
-@pytest.mark.parametrize("conclusion, expected", [
-    ("success", "success"),
-    ("failure", "failure"),
-    ("timed_out", "failure"),
-    ("startup_failure", "failure"),
-    ("cancelled", "incomplete"),
-    ("skipped", "incomplete"),
-    ("neutral", "incomplete"),
-    ("action_required", "incomplete"),
-    ("stale", "incomplete"),
-    ("", "unknown"),
-    ("new_conclusion", "unknown"),
-])
-def test_conclusion_status(conclusion, expected):
-    """A run's conclusion should give a success, failure, incomplete or unknown status."""
-    assert_that(conclusion_status(conclusion), equal_to(expected))
 
 
 def test_poll_alerts():
@@ -196,32 +182,66 @@ def test_poll_alert_source_recovery():
     assert_that(state.up, has_entries(dependabot=True))
 
 
-@pytest.mark.parametrize("runs, expected", [
-    pytest.param(
-        runs_by_status([{"updated_at": "2026-12-28T07:10:00Z", "conclusion": "success"}], []),
-        Scan("org/repo", "success", "success", 1798441800.0), id="success",
-    ),
-    pytest.param(
-        runs_by_status(
-            [{"updated_at": "2026-12-28T07:20:00Z", "conclusion": "timed_out"}],
-            [{"updated_at": "2026-12-21T07:10:00Z", "conclusion": "success"}],
-        ),
-        Scan("org/repo", "failure", "timed_out", 1797837000.0), id="failure after a success",
-    ),
-    pytest.param(
-        runs_by_status([{"updated_at": "2026-12-28T07:20:00Z", "conclusion": "skipped"}], []),
-        Scan("org/repo", "incomplete", "skipped", None), id="incomplete without a success",
-    ),
-    pytest.param(runs_by_status([], []), Scan("org/repo", "never_completed"), id="never completed"),
-    pytest.param(httpx.Response(404), Scan("org/repo", "missing"), id="missing workflow"),
-])
-def test_poll_scan(runs, expected):
-    """Polling should give the scan's status and its last success."""
-    github = FakeGitHub(run_routes([repo()], runs))
+def test_poll_scan_oldest_last_upload():
+    """A scan's last success should be the oldest of each category's last upload."""
+    (zizmor, _), (old_zizmor, _), (trivy, trivy_at) = days_ago(1), days_ago(10), days_ago(9)
+    github = FakeGitHub(analyses_routes([repo()], httpx.Response(200, json=[
+        analysis("zizmor", zizmor), analysis("zizmor", old_zizmor), analysis("security-scan/trivy/nginx", trivy),
+    ])))
 
     state = polled(github)
 
-    assert_that(state.scans, equal_to({"org/repo": expected}))
+    assert_that(state.scans, equal_to({"org/repo": Scan("org/repo", "uploaded", trivy_at)}))
+
+
+def test_poll_scan_default_branch():
+    """Polling should ask for the uploads of the default branch, newest first."""
+    github = FakeGitHub(analyses_routes([repo()], httpx.Response(200, json=[])))
+
+    polled(github)
+
+    [request] = [r for r in github.requests if r.url.path == "/repos/org/repo/code-scanning/analyses"]
+    assert_that(dict(request.url.params), has_entries(ref="refs/heads/main", sort="created", direction="desc"))
+
+
+def test_poll_scan_ignores_old_uploads():
+    """Uploads over 30 days old should be ignored, without loading their next pages."""
+    (recent, recent_at), (old, _) = days_ago(1), days_ago(31)
+    next_link = {"Link": '<https://api.github.com/repos/org/repo/code-scanning/analyses?page=2>; rel="next"'}
+    github = FakeGitHub(analyses_routes([repo()], httpx.Response(200, json=[
+        analysis("zizmor", recent), analysis("security-scan/trivy/removed", old),
+    ], headers=next_link)))
+
+    state = polled(github)
+
+    assert_that(state.scans["org/repo"].last_success, equal_to(recent_at))
+    assert_that([r for r in github.requests if r.url.params.get("page") == "2"], has_length(0))
+
+
+def test_poll_scan_ignores_codeql():
+    """CodeQL's uploads should be ignored, since they aren't the security scan's."""
+    (recent, recent_at), (old, _) = days_ago(1), days_ago(9)
+    github = FakeGitHub(analyses_routes([repo()], httpx.Response(200, json=[
+        analysis("zizmor", recent), analysis("/language:python", old, "CodeQL"),
+    ])))
+
+    state = polled(github)
+
+    assert_that(state.scans["org/repo"].last_success, equal_to(recent_at))
+
+
+@pytest.mark.parametrize("analyses", [
+    pytest.param(httpx.Response(200, json=[]), id="none"),
+    pytest.param(httpx.Response(200, json=[analysis("zizmor", days_ago(31)[0])]), id="old"),
+    pytest.param(httpx.Response(404), id="not found"),
+])
+def test_poll_scan_missing(analyses):
+    """A repository without recent uploads should be missing."""
+    github = FakeGitHub(analyses_routes([repo()], analyses))
+
+    state = polled(github)
+
+    assert_that(state.scans, equal_to({"org/repo": Scan("org/repo", "missing")}))
 
 
 def test_poll_scan_inaccessible():
@@ -229,16 +249,16 @@ def test_poll_scan_inaccessible():
     github = FakeGitHub(routes(**{
         "GET /orgs/org/repos": httpx.Response(200, json=[repo(), repo("outside")]),
         "GET /installation/repositories": httpx.Response(200, json={"repositories": [repo()]}),
-        RUNS_URL: runs_by_status([], []),
+        ANALYSES_URL: httpx.Response(200, json=[]),
     }))
 
     state = polled(github)
 
     assert_that(state.scans, equal_to({
-        "org/repo": Scan("org/repo", "never_completed"),
+        "org/repo": Scan("org/repo", "missing"),
         "org/outside": Scan("org/outside", "inaccessible"),
     }))
-    assert_that(state.up, has_entries(workflow_runs=True))
+    assert_that(state.up, has_entries(code_scanning_analyses=True))
 
 
 @pytest.mark.parametrize("excluded, complete", [
@@ -250,7 +270,7 @@ def test_report_inaccessible(excluded, complete):
     github = FakeGitHub(routes(**{
         "GET /orgs/org/repos": httpx.Response(200, json=[repo(), repo("outside")]),
         "GET /installation/repositories": httpx.Response(200, json={"repositories": [repo()]}),
-        RUNS_URL: runs_by_status([], []),
+        ANALYSES_URL: httpx.Response(200, json=[]),
     }))
     state = polled(github, excluded=excluded)
 
@@ -262,7 +282,7 @@ def test_report_inaccessible(excluded, complete):
 def test_poll_expected_repositories():
     """The expected repositories should be the unarchived ones that aren't excluded."""
     repos = [repo("repo"), repo("old", archived=True), repo("fork")]
-    github = FakeGitHub(run_routes(repos, httpx.Response(404)))
+    github = FakeGitHub(analyses_routes(repos, httpx.Response(404)))
 
     state = polled(github, excluded={"fork"})
 
@@ -271,19 +291,19 @@ def test_poll_expected_repositories():
 
 
 def test_poll_scan_failure_keeps_last_scan():
-    """A repository whose runs fail should keep its last scan, while the source is down."""
-    success = runs_by_status([{"updated_at": "2026-12-28T07:10:00Z", "conclusion": "success"}], [])
-    state = polled(FakeGitHub(run_routes([repo()], success)))
+    """A repository whose analyses fail should keep its last scan, while the source is down."""
+    uploaded = httpx.Response(200, json=[analysis("zizmor", days_ago(1)[0])])
+    state = polled(FakeGitHub(analyses_routes([repo()], uploaded)))
 
-    polled(FakeGitHub(run_routes([repo()], httpx.Response(500))), state)
+    polled(FakeGitHub(analyses_routes([repo()], httpx.Response(500))), state)
 
-    assert_that(state.scans["org/repo"].status, equal_to("success"))
-    assert_that(state.up, has_entries(workflow_runs=False))
+    assert_that(state.scans["org/repo"].status, equal_to("uploaded"))
+    assert_that(state.up, has_entries(code_scanning_analyses=False))
 
 
 def test_poll_scan_failure_before_success():
-    """A repository whose runs never loaded should be unknown."""
-    github = FakeGitHub(run_routes([repo()], httpx.Response(500)))
+    """A repository whose analyses never loaded should be unknown."""
+    github = FakeGitHub(analyses_routes([repo()], httpx.Response(500)))
 
     state = polled(github)
 
@@ -292,13 +312,13 @@ def test_poll_scan_failure_before_success():
 
 def test_poll_repository_listing_failure_keeps_last_scans():
     """Failing to list the repositories should keep the last scans and expected repositories."""
-    state = polled(FakeGitHub(run_routes([repo()], runs_by_status([], []))))
+    state = polled(FakeGitHub(analyses_routes([repo()], httpx.Response(200, json=[]))))
 
     polled(FakeGitHub(routes(**{"GET /orgs/org/repos": httpx.Response(500)})), state)
 
     assert_that(state.expected, contains_exactly("org/repo"))
-    assert_that(state.scans, equal_to({"org/repo": Scan("org/repo", "never_completed")}))
-    assert_that(state.up, has_entries(workflow_runs=False))
+    assert_that(state.scans, equal_to({"org/repo": Scan("org/repo", "missing")}))
+    assert_that(state.up, has_entries(code_scanning_analyses=False))
 
 
 def test_token_reused():
@@ -306,9 +326,9 @@ def test_token_reused():
     github = FakeGitHub(routes())
     app = github.app()
     state = State()
-    poll(app, state, "security-scan.yml", set())
+    poll(app, state, set())
 
-    poll(app, state, "security-scan.yml", set())
+    poll(app, state, set())
 
     token_requests = [r for r in github.requests if r.url.path.endswith("/access_tokens")]
     assert_that(token_requests, has_length(1))
@@ -320,7 +340,7 @@ def test_token_failure():
 
     state = polled(github)
 
-    assert_that(state.up, equal_to(dict.fromkeys(["code_scanning", "dependabot", "secret_scanning", "workflow_runs"], False)))
+    assert_that(state.up, equal_to(dict.fromkeys(["code_scanning", "dependabot", "secret_scanning", "code_scanning_analyses"], False)))
 
 
 def test_app_jwt():
@@ -344,7 +364,7 @@ def test_collector_exports_state():
     state = State(
         alerts={"dependabot": [Alert("org/repo", "dependabot", "2", "critical", "RCE", "https://github.com/org/repo/security/dependabot/2")]},
         expected=["org/repo"],
-        scans={"org/repo": Scan("org/repo", "failure", "timed_out", 1798441800.0)},
+        scans={"org/repo": Scan("org/repo", "uploaded", 1798441800.0)},
         up={"dependabot": True},
         last_success={"dependabot": 1798441900.0},
     )
@@ -353,12 +373,12 @@ def test_collector_exports_state():
 
     for line in [
         'github_security_source_up{source="dependabot"} 1.0',
-        'github_security_source_up{source="workflow_runs"} 0.0',
+        'github_security_source_up{source="code_scanning_analyses"} 0.0',
         'github_security_source_last_success_timestamp_seconds{source="dependabot"} 1.7984419e+09',
         'github_security_alert_info{github_severity="critical",kind="dependabot",number="2",repository="org/repo",'
         'title="RCE",url="https://github.com/org/repo/security/dependabot/2"} 1.0',
         'github_security_scan_expected{repository="org/repo"} 1.0',
-        'github_security_scan_status{conclusion="timed_out",repository="org/repo",status="failure"} 1.0',
+        'github_security_scan_status{repository="org/repo",status="uploaded"} 1.0',
         'github_security_scan_last_success_timestamp_seconds{repository="org/repo"} 1.7984418e+09',
     ]:
         assert_that(metrics, contains_string(line))
@@ -376,7 +396,7 @@ def test_report():
     state = State(
         alerts={"dependabot": [Alert("org/repo", "dependabot", "2", "critical", "RCE", "u")]},
         scans={"org/repo": Scan("org/repo", "missing")},
-        up={"code_scanning": True, "dependabot": True, "secret_scanning": True, "workflow_runs": False},
+        up={"code_scanning": True, "dependabot": True, "secret_scanning": True, "code_scanning_analyses": False},
     )
 
     lines, ok = report(state)
@@ -385,7 +405,7 @@ def test_report():
         "code_scanning: up, 0 open alerts",
         "dependabot: up, 1 open alerts",
         "secret_scanning: up, 0 open alerts",
-        "workflow_runs: DOWN",
+        "code_scanning_analyses: DOWN",
         "org/repo: missing",
     ))
     assert_that(ok, equal_to(False))
