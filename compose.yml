@@ -88,7 +88,7 @@ services:
     restart: always
 
   grafana:
-    image: grafana/grafana:12.4.0-20047394513
+    image: grafana/grafana:13.4.1
     entrypoint: ['sh', '-c', ': "$${GF_SECURITY_ADMIN_PASSWORD:?}"; exec /run.sh']
     depends_on:
       prometheus:
