@@ -29,6 +29,7 @@ tests:
               kind: dependabot
               number: "1"
             exp_annotations:
+              runbook_url: https://github.com/taradix/tarapulse/blob/main/docs/runbooks/alerts.md#securityalertopen
               summary: "[CRITICAL] org/repo: RCE"
               description: https://github.com/org/repo/security/dependabot/1
           - exp_labels:
@@ -37,6 +38,7 @@ tests:
               kind: secret_scanning
               number: "3"
             exp_annotations:
+              runbook_url: https://github.com/taradix/tarapulse/blob/main/docs/runbooks/alerts.md#securityalertopen
               summary: "[UNKNOWN] org/repo: GitHub Personal Access Token"
               description: https://github.com/org/repo/security/secret-scanning/3
 
@@ -59,6 +61,7 @@ tests:
               kind: dependabot
               number: "1"
             exp_annotations:
+              runbook_url: https://github.com/taradix/tarapulse/blob/main/docs/runbooks/alerts.md#securityalertopen
               summary: "[CRITICAL] org/repo: New"
               description: https://github.com/org/repo/security/dependabot/1
 
@@ -84,6 +87,7 @@ tests:
               kind: dependabot
               number: "1"
             exp_annotations:
+              runbook_url: https://github.com/taradix/tarapulse/blob/main/docs/runbooks/alerts.md#securityalertopen
               summary: "[HIGH] org/repo: T"
               description: https://github.com/org/repo/security/dependabot/1
 
@@ -104,6 +108,7 @@ tests:
               kind: dependabot
               number: "1"
             exp_annotations:
+              runbook_url: https://github.com/taradix/tarapulse/blob/main/docs/runbooks/alerts.md#securityalertopen
               summary: "org/repo: dependabot alert 1"
               description: https://github.com/org/repo/security/dependabot/1
       - eval_time: 5m
@@ -127,6 +132,7 @@ tests:
               kind: dependabot
               number: "1"
             exp_annotations:
+              runbook_url: https://github.com/taradix/tarapulse/blob/main/docs/runbooks/alerts.md#securityalertopen
               summary: "org/repo: dependabot alert 1"
               description: https://github.com/org/repo/security/dependabot/1
 
@@ -147,6 +153,7 @@ tests:
               kind: dependabot
               number: "1"
             exp_annotations:
+              runbook_url: https://github.com/taradix/tarapulse/blob/main/docs/runbooks/alerts.md#securityalertopen
               summary: "[HIGH] org/repo: T"
               description: https://github.com/org/repo/security/dependabot/1
       - eval_time: 3m
@@ -170,6 +177,7 @@ tests:
               severity: security
               repository: org/repo
             exp_annotations:
+              runbook_url: https://github.com/taradix/tarapulse/blob/main/docs/runbooks/alerts.md#securityscanfailed
               summary: Security scan failed (repository=org/repo)
               description: The last completed security-scan run of org/repo failed (timed_out).
       - eval_time: 3m
@@ -179,6 +187,7 @@ tests:
               severity: security
               repository: org/repo
             exp_annotations:
+              runbook_url: https://github.com/taradix/tarapulse/blob/main/docs/runbooks/alerts.md#securityscanfailed
               summary: Security scan failed (repository=org/repo)
               description: The last completed security-scan run of org/repo failed.
       - eval_time: 5m
@@ -211,6 +220,7 @@ tests:
               severity: security
               repository: org/missing
             exp_annotations:
+              runbook_url: https://github.com/taradix/tarapulse/blob/main/docs/runbooks/alerts.md#securityscanstale
               summary: No successful security scan in 8 days (repository=org/missing)
               description: The security scan of org/missing is missing.
 
@@ -236,6 +246,7 @@ tests:
               severity: security
               repository: org/stopped
             exp_annotations:
+              runbook_url: https://github.com/taradix/tarapulse/blob/main/docs/runbooks/alerts.md#securityscanstale
               summary: No successful security scan in 8 days (repository=org/stopped)
               description: The security scan of org/stopped is incomplete.
 
@@ -255,5 +266,6 @@ tests:
               severity: warn
               source: dependabot
             exp_annotations:
+              runbook_url: https://github.com/taradix/tarapulse/blob/main/docs/runbooks/alerts.md#githubsourcedown
               summary: GitHub source down (source=dependabot)
               description: The GitHub exporter has failed to collect dependabot for 1h, so its security alerts hold their last state.

@@ -7,9 +7,10 @@ TaraPulse
 
 Monitoring hub with status page, dashboards and alerts. It federates the
 `taraprobe <https://github.com/taradix/taraprobe>`_ of each host, as decided in
-`docs/adr/0001-a-probe-per-host.rst <docs/adr/0001-a-probe-per-host.rst>`_.
+`ADR 2 <https://github.com/taradix/.github/blob/main/docs/adr/0002-a-probe-per-host.md>`_.
 Projects evaluate their own alerts, which it re-fires, as decided in
-`docs/adr/0002-projects-own-their-alerts.rst <docs/adr/0002-projects-own-their-alerts.rst>`_.
+`ADR 3 <https://github.com/taradix/.github/blob/main/docs/adr/0003-projects-own-their-alerts.md>`_.
+Each alert links to its section of `docs/runbooks/alerts.md <docs/runbooks/alerts.md>`_.
 Its `GitHub exporter`_ polls the organization's open security alerts and the
 runs of each repository's ``security-scan`` workflow. High and critical
 alerts, exposed secrets, and failed, missing or stale scans go to the security
