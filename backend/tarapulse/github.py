@@ -1,12 +1,11 @@
-"""Exports a GitHub organization's open security alerts, code scanning uploads and pull requests to Prometheus.
+"""Exports a GitHub organization's open security alerts, code scanning uploads, pull requests and failed workflows to Prometheus.
 
 Polls GitHub as a GitHub App installed on the organization, with read access
-to code scanning, Dependabot and secret scanning alerts, pull requests and
-metadata. Prometheus scrapes the last poll, so scrapes never reach GitHub.
+to actions, code scanning, Dependabot and secret scanning alerts, pull
+requests and metadata. Prometheus scrapes the last poll, so scrapes never reach GitHub.
 
-Each source, the three kinds of alerts, the code scanning analyses and the
-pull requests, is
-collected on its own. A source that fails keeps its last good results and
+Each source, the three kinds of alerts, the code scanning analyses, the
+pull requests and the workflow runs, is collected on its own. A source that fails keeps its last good results and
 reports itself down, so a failure never reads as resolved findings; the alert
 rules hold their alerts while a source is down.
 """
@@ -41,6 +40,12 @@ POLL_ERRORS = (httpx.HTTPError, KeyError, TypeError, ValueError, jwt.PyJWTError)
 
 ANALYSES = "code_scanning_analyses"
 PULL_REQUESTS = "pull_requests"
+WORKFLOW_RUNS = "workflow_runs"
+
+# Conclusions of a failed run. A cancelled or skipped run, like one a newer
+# run superseded, leaves the workflow at its previous run's conclusion.
+FAILED_CONCLUSIONS = {"failure", "timed_out", "startup_failure"}
+IGNORED_CONCLUSIONS = {"cancelled", "skipped"}
 
 # How far back a repository's uploads count, so a category without one for
 # this long, like the scan of a removed image, no longer holds it stale.
@@ -87,6 +92,14 @@ class PullRequest:
     created: float
 
 
+@define(frozen=True)
+class WorkflowRun:
+
+    repository: str
+    workflow: str
+    url: str
+
+
 @define
 class State:
     """The last good results of each source, and whether its last collection succeeded."""
@@ -95,6 +108,7 @@ class State:
     expected: list[str] = field(factory=list)
     scans: dict[str, Scan] = field(factory=dict)
     pull_requests: list[PullRequest] = field(factory=list)
+    failed_runs: list[WorkflowRun] = field(factory=list)
     up: dict[str, bool] = field(factory=dict)
     last_success: dict[str, float] = field(factory=dict)
 
@@ -152,7 +166,7 @@ ALERT_SOURCES: dict[str, tuple[str, dict[str, str], Callable[[dict[str, Any]], A
     "secret_scanning": ("secret-scanning/alerts", {"hide_secret": "true"}, secret_scanning_alert),
 }
 
-SOURCES = [*ALERT_SOURCES, ANALYSES, PULL_REQUESTS]
+SOURCES = [*ALERT_SOURCES, ANALYSES, PULL_REQUESTS, WORKFLOW_RUNS]
 
 
 @define
@@ -298,10 +312,41 @@ def poll_pull_requests(github: GitHubApp, state: State) -> None:
     state.succeeded(PULL_REQUESTS)
 
 
+def failed_runs(github: GitHubApp, repo: dict[str, Any]) -> list[WorkflowRun]:
+    """The workflows of a repository whose last run on the default branch failed, excluding pull requests' runs.
+
+    shortcut: reads only the last 100 completed runs, so a workflow that last ran before them is left out;
+    page through them if a repository runs more often than its rarest workflow.
+    """
+    name = repo["full_name"]
+    params = {"branch": repo["default_branch"], "status": "completed", "per_page": 100}
+    runs = github.request("GET", f"/repos/{name}/actions/runs", params=params).json()["workflow_runs"]
+    last: dict[int, dict[str, Any]] = {}
+    for run in runs:
+        # A fork's pull request from its own default branch has the same branch.
+        if not run["event"].startswith("pull_request") and run["conclusion"] not in IGNORED_CONCLUSIONS:
+            last.setdefault(run["workflow_id"], run)
+    return [WorkflowRun(name, run["name"], run["html_url"]) for run in last.values() if run["conclusion"] in FAILED_CONCLUSIONS]
+
+
+def poll_workflow_runs(github: GitHubApp, state: State) -> None:
+    """The workflows whose last run failed on the default branch of the installation's unarchived repositories."""
+    try:
+        repos = github.get_all("/installation/repositories", key="repositories")
+        runs = [run for r in repos if not r["archived"] for run in failed_runs(github, r)]
+    except POLL_ERRORS as e:
+        logger.warning("Failed to collect the workflow runs, keeping the last ones: %(error)s", {"error": describe(e)})
+        state.up[WORKFLOW_RUNS] = False
+        return
+    state.failed_runs = runs
+    state.succeeded(WORKFLOW_RUNS)
+
+
 def poll(github: GitHubApp, state: State, excluded: set[str]) -> None:
     poll_alerts(github, state)
     poll_scans(github, state, excluded)
     poll_pull_requests(github, state)
+    poll_workflow_runs(github, state)
 
 
 class SecurityCollector(Collector):
@@ -362,7 +407,10 @@ class SecurityCollector(Collector):
                 scan_success.add_metric([s.repository], s.last_success)
         yield status
         yield scan_success
+        yield from self.collect_reviews(state)
 
+    def collect_reviews(self, state: State) -> Iterator[GaugeMetricFamily]:
+        """Metrics of what waits for review: the open pull requests and the failed workflows."""
         pull_requests = GaugeMetricFamily(
             "github_pull_request_created_timestamp_seconds", "When the open pull request was created.",
             labels=["repository", "number", "title"],
@@ -370,6 +418,14 @@ class SecurityCollector(Collector):
         for p in list(state.pull_requests):
             pull_requests.add_metric([p.repository, p.number, p.title], p.created)
         yield pull_requests
+
+        failed = GaugeMetricFamily(
+            "github_workflow_run_failed", "Workflow whose last run on the default branch failed, 1 per workflow.",
+            labels=["repository", "workflow", "url"],
+        )
+        for w in list(state.failed_runs):
+            failed.add_metric([w.repository, w.workflow, w.url], 1)
+        yield failed
 
 
 def report(state: State) -> tuple[list[str], bool]:
@@ -383,6 +439,7 @@ def report(state: State) -> tuple[list[str], bool]:
         f"{source}: {'up' if state.up.get(source) else 'DOWN'}"
         + (f", {len(state.alerts.get(source, []))} open alerts" if source in ALERT_SOURCES else "")
         + (f", {len(state.pull_requests)} open pull requests" if source == PULL_REQUESTS else "")
+        + (f", {len(state.failed_runs)} failed workflows" if source == WORKFLOW_RUNS else "")
         for source in SOURCES
     ]
     lines += [f"{s.repository}: {s.status}" for s in sorted(state.scans.values(), key=lambda s: s.repository)]

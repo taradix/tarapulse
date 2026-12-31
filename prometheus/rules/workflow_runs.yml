@@ -1,0 +1,21 @@
+groups:
+- name: workflow_runs
+  rules:
+  # Main is red: a workflow's last run on the default branch failed, like
+  # scan-images gating promote. An hour's grace lets a flaky run be re-run.
+  # Identified by repository and workflow only, so a re-run that fails again
+  # updates the link instead of firing anew. Alerts hold while the source is
+  # down or unscraped, so an outage never reads as fixed.
+  - alert: WorkflowFailing
+    expr: |
+      max by (repository, workflow) (github_workflow_run_failed)
+      or (
+        max by (repository, workflow) (ALERTS{alertname="WorkflowFailing", alertstate="firing"})
+        unless on () (github_security_source_up{source="workflow_runs"} == 1)
+      )
+    for: 1h
+    labels:
+      severity: review
+    annotations:
+      summary: '{{ $labels.repository }}: {{ $labels.workflow }}'
+      description: '{{ with printf `github_workflow_run_failed{repository=%q,workflow=%q}` $labels.repository $labels.workflow | query }}{{ with first . }}{{ .Labels.url }}{{ end }}{{ else }}https://github.com/{{ $labels.repository }}/actions{{ end }}'

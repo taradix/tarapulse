@@ -23,6 +23,7 @@ from tarapulse.github import (
     Scan,
     SecurityCollector,
     State,
+    WorkflowRun,
     code_scanning_alert,
     describe,
     poll,
@@ -33,6 +34,7 @@ from tarapulse.testing.github import FakeGitHub, private_key
 REPOSITORY = {"full_name": "org/repo"}
 ANALYSES_URL = "GET /repos/org/repo/code-scanning/analyses"
 PULLS_URL = "GET /repos/org/repo/pulls"
+RUNS_URL = "GET /repos/org/repo/actions/runs"
 
 
 def code_scanning(rule, number=1):
@@ -59,6 +61,7 @@ def routes(**overrides):
         "GET /orgs/org/repos": httpx.Response(200, json=[]),
         "GET /installation/repositories": httpx.Response(200, json={"repositories": []}),
         PULLS_URL: httpx.Response(200, json=[]),
+        RUNS_URL: httpx.Response(200, json={"workflow_runs": []}),
         **overrides,
     }
 
@@ -352,6 +355,50 @@ def test_poll_pull_requests_failure_keeps_last_ones():
     assert_that(state.up, has_entries(pull_requests=False))
 
 
+def run(workflow_id, conclusion, event="push", number=1):
+    return {
+        "workflow_id": workflow_id, "name": f"workflow {workflow_id}", "event": event, "conclusion": conclusion,
+        "html_url": f"https://github.com/org/repo/actions/runs/{number}",
+    }
+
+
+def test_poll_workflow_runs():
+    """Polling should give the workflows whose last run on the default branch failed, past cancelled and pull requests' runs."""
+    github = FakeGitHub(routes(**{
+        "GET /installation/repositories": httpx.Response(200, json={"repositories": [repo(), repo("old", archived=True)]}),
+        RUNS_URL: httpx.Response(200, json={"workflow_runs": [
+            run(1, "cancelled", number=6),
+            run(1, "success", event="pull_request", number=5),
+            run(1, "failure", number=4),
+            run(2, "success", number=3),
+            run(2, "failure", number=2),
+            run(3, "timed_out", event="schedule", number=1),
+        ]}),
+    }))
+
+    state = polled(github)
+
+    assert_that(state.failed_runs, contains_exactly(
+        WorkflowRun("org/repo", "workflow 1", "https://github.com/org/repo/actions/runs/4"),
+        WorkflowRun("org/repo", "workflow 3", "https://github.com/org/repo/actions/runs/1"),
+    ))
+    assert_that(state.up, has_entries(workflow_runs=True))
+    [request] = [r for r in github.requests if r.url.path == "/repos/org/repo/actions/runs"]
+    assert_that(dict(request.url.params), has_entries(branch="main", status="completed"))
+
+
+def test_poll_workflow_runs_failure_keeps_last_ones():
+    """Workflow runs that fail to load, like without the permission, should keep the last ones, while the source is down."""
+    installed = {"GET /installation/repositories": httpx.Response(200, json={"repositories": [repo()]})}
+    failed = httpx.Response(200, json={"workflow_runs": [run(1, "failure")]})
+    state = polled(FakeGitHub(routes(**installed, **{RUNS_URL: failed})))
+
+    polled(FakeGitHub(routes(**installed, **{RUNS_URL: httpx.Response(403)})), state)
+
+    assert_that([w.workflow for w in state.failed_runs], contains_exactly("workflow 1"))
+    assert_that(state.up, has_entries(workflow_runs=False))
+
+
 def test_token_reused():
     """The app should request one installation token while it's valid."""
     github = FakeGitHub(routes())
@@ -371,7 +418,7 @@ def test_token_failure():
 
     state = polled(github)
 
-    assert_that(state.up, equal_to(dict.fromkeys(["code_scanning", "dependabot", "secret_scanning", "code_scanning_analyses", "pull_requests"], False)))
+    assert_that(state.up, equal_to(dict.fromkeys(["code_scanning", "dependabot", "secret_scanning", "code_scanning_analyses", "pull_requests", "workflow_runs"], False)))
 
 
 def test_app_jwt():
@@ -397,6 +444,7 @@ def test_collector_exports_state():
         expected=["org/repo"],
         scans={"org/repo": Scan("org/repo", "uploaded", 1798441800.0)},
         pull_requests=[PullRequest("org/repo", "7", "Upgrade Grafana", 1798441700.0)],
+        failed_runs=[WorkflowRun("org/repo", "test", "https://github.com/org/repo/actions/runs/1")],
         up={"dependabot": True},
         last_success={"dependabot": 1798441900.0},
     )
@@ -413,6 +461,7 @@ def test_collector_exports_state():
         'github_security_scan_status{repository="org/repo",status="uploaded"} 1.0',
         'github_security_scan_last_success_timestamp_seconds{repository="org/repo"} 1.7984418e+09',
         'github_pull_request_created_timestamp_seconds{number="7",repository="org/repo",title="Upgrade Grafana"} 1.7984417e+09',
+        'github_workflow_run_failed{repository="org/repo",url="https://github.com/org/repo/actions/runs/1",workflow="test"} 1.0',
     ]:
         assert_that(metrics, contains_string(line))
 
@@ -430,7 +479,10 @@ def test_report():
         alerts={"dependabot": [Alert("org/repo", "dependabot", "2", "critical", "RCE", "u")]},
         scans={"org/repo": Scan("org/repo", "missing")},
         pull_requests=[PullRequest("org/repo", "7", "T", 0.0)],
-        up={"code_scanning": True, "dependabot": True, "secret_scanning": True, "code_scanning_analyses": False, "pull_requests": True},
+        up={
+            "code_scanning": True, "dependabot": True, "secret_scanning": True, "code_scanning_analyses": False,
+            "pull_requests": True, "workflow_runs": True,
+        },
     )
 
     lines, ok = report(state)
@@ -441,6 +493,7 @@ def test_report():
         "secret_scanning: up, 0 open alerts",
         "code_scanning_analyses: DOWN",
         "pull_requests: up, 1 open pull requests",
+        "workflow_runs: up, 0 failed workflows",
         "org/repo: missing",
     ))
     assert_that(ok, equal_to(False))
