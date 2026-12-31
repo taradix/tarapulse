@@ -11,9 +11,8 @@ Monitoring hub with status page, dashboards and alerts. It federates the
 Projects evaluate their own alerts, which it re-fires, as decided in
 `docs/adr/0002-projects-own-their-alerts.rst <docs/adr/0002-projects-own-their-alerts.rst>`_.
 Its `GitHub exporter`_ polls the organization's open security alerts and the
-runs of each repository's ``security-scan`` workflow. High and critical
-alerts, exposed secrets, and failed, missing or stale scans go to the security
-chat.
+code scanning uploads of each repository's security scan. High and critical
+alerts, exposed secrets, and missing or stale scans go to the security chat.
 
 Setup
 -----
@@ -44,8 +43,8 @@ Setup:
 1. Create a Telegram chat for security alerts, add the bot, and set
    ``TELEGRAM_SECURITY_CHAT_ID`` in ``.env``.
 2. Create a GitHub App owned by the organization, with no webhook and
-   read-only repository permissions on actions, code scanning alerts,
-   Dependabot alerts, metadata and secret scanning alerts. Install it on all
+   read-only repository permissions on code scanning alerts, Dependabot
+   alerts, metadata and secret scanning alerts. Install it on all
    repositories and generate a private key.
 3. Set ``GITHUB_ORG``, ``GITHUB_APP_ID`` and ``GITHUB_APP_PRIVATE_KEY`` in
    ``.env``, and ``GITHUB_SECURITY_EXCLUDED`` for the repositories that won't
@@ -65,7 +64,7 @@ Setup:
    private ones.
 
 Each poll collects four sources on their own: the code scanning, Dependabot
-and secret scanning alerts, and the workflow runs. A source that fails keeps
+and secret scanning alerts, and the code scanning analyses. A source that fails keeps
 its last results, ``github_security_source_up`` turns 0, and ``GitHubSourceDown``
 warns after an hour. Meanwhile, its firing alerts hold, so a failure never
 reads as a resolution. They hold through failed scrapes too, and a down
@@ -78,15 +77,16 @@ resolves the alerts in Alertmanager, as it does every alert, once
 Prometheus stops renewing them, and the Watchdog's deadman reports the
 outage. They fire again once Prometheus is back and the sources are up.
 
-A scan's status follows its last completed run: ``success``; ``failure`` for
-failure, timed_out and startup_failure, which alerts at once; ``incomplete``
-for cancelled, skipped, neutral, action_required and stale, which scanned
-nothing; ``unknown`` for other conclusions or before its runs load. Otherwise
-it's ``never_completed``, ``missing`` without the workflow, or
-``inaccessible``. Whatever the status, ``SecurityScanStale`` fires when an
-expected repository has had no successful scan in 8 days, after a day's
-grace: about 9 days after the last success, so a missed weekly scan plus two
-days, or a day after a repository is expected without one.
+A scan follows the code scanning analyses uploaded on the default branch in
+the last 30 days, except CodeQL's: ``uploaded`` with some, ``missing``
+without, ``inaccessible``, or ``unknown`` before they load. Its last success
+is the oldest of each category's last upload, like zizmor's or an image's
+Trivy scan, so a single image whose scan fails holds it back. Whatever the
+status, ``SecurityScanStale`` fires when an expected repository's last
+success is over 8 days old, after a day's grace: about 9 days after it, so a
+missed weekly scan plus two days, or a day after a repository is expected
+without one. A category without an upload in 30 days, like a removed image's,
+no longer counts.
 
 The security chat gets one message per alert rule and repository, listing its
 alerts, repeated weekly while they fire, and another as they resolve. Alerts are identified by their

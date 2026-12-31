@@ -1,13 +1,13 @@
-"""Exports a GitHub organization's open security alerts and security-scan runs to Prometheus.
+"""Exports a GitHub organization's open security alerts and code scanning uploads to Prometheus.
 
 Polls GitHub as a GitHub App installed on the organization, with read access
-to code scanning, Dependabot and secret scanning alerts, actions and metadata.
+to code scanning, Dependabot and secret scanning alerts and metadata.
 Prometheus scrapes the last poll, so scrapes never reach GitHub.
 
-Each source, the three kinds of alerts and the workflow runs, is collected on
-its own. A source that fails keeps its last good results and reports itself
-down, so a failure never reads as resolved findings; the alert rules hold
-their alerts while a source is down.
+Each source, the three kinds of alerts and the code scanning analyses, is
+collected on its own. A source that fails keeps its last good results and
+reports itself down, so a failure never reads as resolved findings; the alert
+rules hold their alerts while a source is down.
 """
 
 import logging
@@ -17,6 +17,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from datetime import datetime
+from itertools import chain, takewhile
 from typing import Any
 
 import httpx
@@ -34,15 +35,18 @@ GITHUB_API_URL = "https://api.github.com"
 # severity, mapped the way zizmor maps its severities to them.
 LEVEL_SEVERITIES = {"error": "high", "warning": "medium", "note": "low"}
 
-# The conclusions of a run that scanned and failed; the others, like
-# cancelled or skipped, scanned nothing, so they count as incomplete.
-FAILED_CONCLUSIONS = {"failure", "timed_out", "startup_failure"}
-INCOMPLETE_CONCLUSIONS = {"cancelled", "skipped", "neutral", "action_required", "stale"}
-
 # Errors of a collection, after which its source keeps its last good results.
 POLL_ERRORS = (httpx.HTTPError, KeyError, TypeError, ValueError, jwt.PyJWTError)
 
-WORKFLOW_RUNS = "workflow_runs"
+ANALYSES = "code_scanning_analyses"
+
+# How far back a repository's uploads count, so a category without one for
+# this long, like the scan of a removed image, no longer holds it stale.
+ANALYSES_WINDOW = 30 * 86400
+
+# CodeQL's default setup analyzes a language only when it changes, and
+# weekly, so its uploads don't tell whether the security scan runs.
+IGNORED_TOOLS = {"CodeQL"}
 
 
 @define(frozen=True)
@@ -60,15 +64,15 @@ class Alert:
 class Scan:
     """The security scan of a repository.
 
-    Its status is success, failure or incomplete, after the conclusion of its
-    last completed run; never_completed without one; missing without the
-    workflow; inaccessible outside the app's installation; or unknown before
-    GitHub could tell.
+    Its status is uploaded with code scanning analyses on the default branch;
+    missing without any; inaccessible outside the app's installation; or
+    unknown before GitHub could tell. Its last success is the oldest of each
+    category's last upload, so it goes stale once any category stops, like
+    the scan of an image that fails.
     """
 
     repository: str
     status: str
-    conclusion: str = ""
     last_success: float | None = None
 
 
@@ -104,16 +108,6 @@ def describe(error: Exception) -> str:
     return repr(error)
 
 
-def conclusion_status(conclusion: str) -> str:
-    if conclusion == "success":
-        return "success"
-    if conclusion in FAILED_CONCLUSIONS:
-        return "failure"
-    if conclusion in INCOMPLETE_CONCLUSIONS:
-        return "incomplete"
-    return "unknown"
-
-
 def code_scanning_alert(data: dict[str, Any]) -> Alert:
     rule = data["rule"]
     severity = rule.get("security_severity_level") or LEVEL_SEVERITIES.get(rule.get("severity"), "unknown")
@@ -146,7 +140,7 @@ ALERT_SOURCES: dict[str, tuple[str, dict[str, str], Callable[[dict[str, Any]], A
     "secret_scanning": ("secret-scanning/alerts", {"hide_secret": "true"}, secret_scanning_alert),
 }
 
-SOURCES = [*ALERT_SOURCES, WORKFLOW_RUNS]
+SOURCES = [*ALERT_SOURCES, ANALYSES]
 
 
 @define
@@ -186,39 +180,39 @@ class GitHubApp:
         response.raise_for_status()
         return response
 
-    def get_all(self, url: str, params: dict[str, Any] | None = None, key: str | None = None) -> list[dict[str, Any]]:
-        """Every item of a listing, following its next links, from the `key` of each page when given."""
-        items: list[dict[str, Any]] = []
+    def pages(self, url: str, params: dict[str, Any] | None = None, key: str | None = None) -> Iterator[list[dict[str, Any]]]:
+        """The items of each page of a listing, following its next links, from the `key` of each page when given."""
         next_url: str | None = url
         next_params: dict[str, Any] | None = {"per_page": 100, **(params or {})}
         while next_url:
             response = self.request("GET", next_url, params=next_params)
             page = response.json()
-            items.extend(page[key] if key else page)
+            yield page[key] if key else page
             next_url = response.links.get("next", {}).get("url")
             next_params = None
-        return items
+
+    def get_all(self, url: str, params: dict[str, Any] | None = None, key: str | None = None) -> list[dict[str, Any]]:
+        """Every item of a listing."""
+        return list(chain.from_iterable(self.pages(url, params, key)))
 
 
-def repository_scan(github: GitHubApp, repo: dict[str, Any], workflow: str) -> Scan:
-    """The scan of a repository the app can access, from the runs of `workflow` on its default branch."""
+def repository_scan(github: GitHubApp, repo: dict[str, Any], since: float) -> Scan:
+    """The scan of a repository the app can access, from its uploads on the default branch since `since`."""
     name = repo["full_name"]
-    url = f"/repos/{name}/actions/workflows/{workflow}/runs"
-    params = {"branch": repo["default_branch"], "per_page": 1}
+    url = f"/repos/{name}/code-scanning/analyses"
+    params = {"ref": f"refs/heads/{repo['default_branch']}", "sort": "created", "direction": "desc"}
+    last_uploads: dict[str, float] = {}
     try:
-        runs = github.request("GET", url, params={**params, "status": "completed"}).json()["workflow_runs"]
+        analyses = takewhile(lambda a: timestamp(a["created_at"]) >= since, chain.from_iterable(github.pages(url, params)))
+        for analysis in analyses:
+            if analysis["tool"]["name"] not in IGNORED_TOOLS:
+                last_uploads.setdefault(analysis["category"], timestamp(analysis["created_at"]))
     except httpx.HTTPStatusError as e:
-        if e.response.status_code == httpx.codes.NOT_FOUND:
-            return Scan(name, "missing")
-        raise
-    if not runs:
-        return Scan(name, "never_completed")
-
-    conclusion = runs[0]["conclusion"] or ""
-    if conclusion != "success":
-        runs = github.request("GET", url, params={**params, "status": "success"}).json()["workflow_runs"]
-    last_success = timestamp(runs[0]["updated_at"]) if runs else None
-    return Scan(name, conclusion_status(conclusion), conclusion, last_success)
+        if e.response.status_code != httpx.codes.NOT_FOUND:
+            raise
+    if not last_uploads:
+        return Scan(name, "missing")
+    return Scan(name, "uploaded", min(last_uploads.values()))
 
 
 def poll_alerts(github: GitHubApp, state: State) -> None:
@@ -233,10 +227,10 @@ def poll_alerts(github: GitHubApp, state: State) -> None:
         state.succeeded(source)
 
 
-def poll_scans(github: GitHubApp, state: State, workflow: str, excluded: set[str]) -> None:
+def poll_scans(github: GitHubApp, state: State, excluded: set[str]) -> None:
     """The scans of the organization's unarchived repositories, except the `excluded` names.
 
-    A repository whose runs fail to load keeps its last scan, or unknown, and
+    A repository whose analyses fail to load keeps its last scan, or unknown, and
     leaves the source down.
     """
     try:
@@ -244,10 +238,11 @@ def poll_scans(github: GitHubApp, state: State, workflow: str, excluded: set[str
         accessible = {r["full_name"] for r in github.get_all("/installation/repositories", key="repositories")}
     except POLL_ERRORS as e:
         logger.warning("Failed to list the repositories, keeping the last scans: %(error)s", {"error": describe(e)})
-        state.up[WORKFLOW_RUNS] = False
+        state.up[ANALYSES] = False
         return
 
     expected = [r for r in repos if not r["archived"] and r["name"] not in excluded]
+    since = time.time() - ANALYSES_WINDOW
     scans = {}
     up = True
     for repo in expected:
@@ -256,7 +251,7 @@ def poll_scans(github: GitHubApp, state: State, workflow: str, excluded: set[str
             scans[name] = Scan(name, "inaccessible")
             continue
         try:
-            scans[name] = repository_scan(github, repo, workflow)
+            scans[name] = repository_scan(github, repo, since)
         except POLL_ERRORS as e:
             logger.warning("Failed to collect the scan of %(name)s, keeping its last one: %(error)s", {"name": name, "error": describe(e)})
             scans[name] = state.scans.get(name, Scan(name, "unknown"))
@@ -265,14 +260,14 @@ def poll_scans(github: GitHubApp, state: State, workflow: str, excluded: set[str
     state.expected = [r["full_name"] for r in expected]
     state.scans = scans
     if up:
-        state.succeeded(WORKFLOW_RUNS)
+        state.succeeded(ANALYSES)
     else:
-        state.up[WORKFLOW_RUNS] = False
+        state.up[ANALYSES] = False
 
 
-def poll(github: GitHubApp, state: State, workflow: str, excluded: set[str]) -> None:
+def poll(github: GitHubApp, state: State, excluded: set[str]) -> None:
     poll_alerts(github, state)
-    poll_scans(github, state, workflow, excluded)
+    poll_scans(github, state, excluded)
 
 
 class SecurityCollector(Collector):
@@ -321,14 +316,14 @@ class SecurityCollector(Collector):
 
         status = GaugeMetricFamily(
             "github_security_scan_status", "Status of the repository's security scan, 1 per repository.",
-            labels=["repository", "status", "conclusion"],
+            labels=["repository", "status"],
         )
         scan_success = GaugeMetricFamily(
-            "github_security_scan_last_success_timestamp_seconds", "When the last successful security scan ended.",
+            "github_security_scan_last_success_timestamp_seconds", "The oldest of each code scanning category's last upload.",
             labels=["repository"],
         )
         for s in list(state.scans.values()):
-            status.add_metric([s.repository, s.status, s.conclusion], 1)
+            status.add_metric([s.repository, s.status], 1)
             if s.last_success is not None:
                 scan_success.add_metric([s.repository], s.last_success)
         yield status
@@ -375,12 +370,11 @@ def main(argv: list[str]) -> None:  # pragma: no cover
         headers={"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
     )
     github = GitHubApp(app_id, private_key, os.environ["GITHUB_ORG"], http_client)
-    workflow = os.environ.get("GITHUB_SECURITY_WORKFLOW", "security-scan.yml")
     excluded = {name.strip() for name in os.environ.get("GITHUB_SECURITY_EXCLUDED", "").split(",") if name.strip()}
     state = State()
 
     if check:
-        poll(github, state, workflow, excluded)
+        poll(github, state, excluded)
         lines, ok = report(state)
         print("\n".join(lines))
         sys.exit(0 if ok else 1)
@@ -389,7 +383,7 @@ def main(argv: list[str]) -> None:  # pragma: no cover
     start_http_server(int(os.environ.get("PORT", "80")))
     interval = float(os.environ.get("GITHUB_POLL_INTERVAL", "300"))
     while True:
-        poll(github, state, workflow, excluded)
+        poll(github, state, excluded)
         time.sleep(interval)
 
 

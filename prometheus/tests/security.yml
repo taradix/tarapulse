@@ -153,38 +153,6 @@ tests:
         alertname: SecurityAlertOpen
         exp_alerts: []
 
-  - name: A failed scan fires, holds while the runs are down, and resolves
-    interval: 1m
-    input_series:
-      - series: 'github_security_scan_status{repository="org/repo", status="failure", conclusion="timed_out"}'
-        values: '1 1 stale'
-      - series: 'github_security_scan_status{repository="org/other", status="incomplete", conclusion="cancelled"}'
-        values: '1x6'
-      - series: 'github_security_source_up{source="workflow_runs"}'
-        values: '1 1 0 0 1 1 1'
-    alert_rule_test:
-      - eval_time: 1m
-        alertname: SecurityScanFailed
-        exp_alerts:
-          - exp_labels:
-              severity: security
-              repository: org/repo
-            exp_annotations:
-              summary: Security scan failed (repository=org/repo)
-              description: The last completed security-scan run of org/repo failed (timed_out).
-      - eval_time: 3m
-        alertname: SecurityScanFailed
-        exp_alerts:
-          - exp_labels:
-              severity: security
-              repository: org/repo
-            exp_annotations:
-              summary: Security scan failed (repository=org/repo)
-              description: The last completed security-scan run of org/repo failed.
-      - eval_time: 5m
-        alertname: SecurityScanFailed
-        exp_alerts: []
-
   - name: A missing scan fires a day after it's expected, but not a recent one or an unexpected one
     interval: 5m
     input_series:
@@ -198,7 +166,7 @@ tests:
         values: '0+300x330'
       - series: 'github_security_scan_status{repository="org/excluded", status="missing"}'
         values: '1x330'
-      - series: 'github_security_source_up{source="workflow_runs"}'
+      - series: 'github_security_source_up{source="code_scanning_analyses"}'
         values: '1x330'
     alert_rule_test:
       - eval_time: 23h
@@ -211,19 +179,19 @@ tests:
               severity: security
               repository: org/missing
             exp_annotations:
-              summary: No successful security scan in 8 days (repository=org/missing)
-              description: The security scan of org/missing is missing.
+              summary: No security scan upload in 8 days (repository=org/missing)
+              description: "https://github.com/org/missing/security/code-scanning/tools (missing)"
 
-  - name: A scan whose last success is over 8 days old fires a day later
+  - name: A scan whose oldest last upload is over 8 days old fires a day later
     interval: 5m
     input_series:
       - series: 'github_security_scan_expected{repository="org/stopped"}'
         values: '1x2800'
-      - series: 'github_security_scan_status{repository="org/stopped", status="incomplete", conclusion="skipped"}'
+      - series: 'github_security_scan_status{repository="org/stopped", status="uploaded"}'
         values: '1x2800'
       - series: 'github_security_scan_last_success_timestamp_seconds{repository="org/stopped"}'
         values: '0x2800'
-      - series: 'github_security_source_up{source="workflow_runs"}'
+      - series: 'github_security_source_up{source="code_scanning_analyses"}'
         values: '1x2800'
     alert_rule_test:
       - eval_time: 8d12h
@@ -236,8 +204,8 @@ tests:
               severity: security
               repository: org/stopped
             exp_annotations:
-              summary: No successful security scan in 8 days (repository=org/stopped)
-              description: The security scan of org/stopped is incomplete.
+              summary: No security scan upload in 8 days (repository=org/stopped)
+              description: "https://github.com/org/stopped/security/code-scanning/tools"
 
   - name: A source down for an hour fires
     interval: 5m
